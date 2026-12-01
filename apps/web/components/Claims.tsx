@@ -352,6 +352,11 @@ export function OrgClaims(props: { org: Address; signer: Signer; payeeName: (ref
     if (!needs || !c.claim_hex) return null;
     return (
       <div style={{ marginTop: 6 }}>
+        {/* A co-sign releases the money to this address, and an invite can be bound by someone else first (F-05). */}
+        <div className="hint">
+          Pays to <span className="mono">{c.payout}</span>. Before you co-sign, confirm this address with the vendor
+          (for example on a call): your co-sign sends the money there.
+        </div>
         <button className="btn secondary" disabled={cosigning !== null} onClick={() => void cosign(c)}>
           {cosigning === c.claim_id ? "Check your wallet…" : "Co-sign this claim"}
         </button>

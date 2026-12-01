@@ -55,11 +55,17 @@ cd contracts && forge test
 
 ## Known limits (from the pre-deploy review, Sep 29)
 
-- **Invite race.** Whoever holds an invite (the unguessable `payeeRef`) can bind first. Three things
-  limit this:
-  - the first payment to any new binding always needs a human co-sign, and the approver sees the address;
-  - the payer can confirm the address out of band and record it as an anchor;
+- **Invite race (F-05 in the [Olympix pre-audit review](https://github.com/0x-pankaj/sendsure/blob/3da8e378526bc7a59ccc0ec2f64c63b2378ecc85/OLYMPIX_SUBMISSION.md)).**
+  An invite's `payeeRef` is not a secret: `openSlots` emits it in `SlotOpened`, so anyone watching the
+  chain can bind their own address to an open slot before the real payee. Three things limit this:
+  - the first payment to any new binding always needs a human co-sign, and the co-sign screen shows the
+    payout address with a prompt to confirm it with the vendor first;
+  - the payer can confirm the address out of band and record it as an anchor (`setAnchors`, a contract
+    call; the web app has no button for it yet);
   - a wrong binding is revoked and re-invited.
+
+  Planned fix, with the next deploy after the Olympix audit: a one-time invite key. `openSlots` stores its
+  address, and `bind` needs its signature over the org, the `payeeRef` and the payout.
 - **Owner can re-vouch.** The owner can revoke a payee and attest a different address. That address is
   ATTESTED, so every payment to it needs a human co-sign. Payees prove their own keys; owners cannot
   silently redirect them.
