@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.30;
 
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
@@ -7,6 +7,7 @@ import {IFiatTokenBlocklist} from "./interfaces/IFiatTokenBlocklist.sol";
 
 interface IMandateFactoryRegistryView {
     function isMandate(address org) external view returns (bool);
+    function registry() external view returns (address);
 }
 
 /// @title PayeeRegistry
@@ -15,6 +16,8 @@ interface IMandateFactoryRegistryView {
 ///         `bind` from the payout address or by signing an EIP-712 `Bind` that anyone may relay.
 ///         A change of payout needs the old key AND the new key, and only takes effect after the org's
 ///         change cooldown. Nothing here stores names, invoice numbers or amounts.
+/// @custom:upgrade-strategy Not upgradeable. The registry has no admin and no proxy, and the factory link is
+///         set once. A fix means deploying a new registry and factory; payees bind again in the new registry.
 contract PayeeRegistry is EIP712 {
     // ------------------------------------------------------------------ types
 
@@ -145,6 +148,8 @@ contract PayeeRegistry is EIP712 {
     error NoPendingChange();
     error ChangeNotMature();
     error AttestedCannotChange();
+    error ChangeAlreadyEffective();
+    error BadFactory();
 
     constructor(address usdc_) EIP712("SendSure PayeeRegistry", "1") {
         usdc = IFiatTokenBlocklist(usdc_);
@@ -158,6 +163,10 @@ contract PayeeRegistry is EIP712 {
         if (msg.sender != deployer) revert NotDeployer();
         if (factory != address(0)) revert FactoryAlreadySet();
         if (factory_ == address(0)) revert ZeroAddress();
+        // The link can be set once, so refuse anything that is not a factory built on this registry.
+        if (factory_.code.length == 0 || IMandateFactoryRegistryView(factory_).registry() != address(this)) {
+            revert BadFactory();
+        }
         factory = factory_;
         emit FactorySet(factory_);
     }
@@ -214,6 +223,7 @@ contract PayeeRegistry is EIP712 {
     ///         or a prior real payment). Off-chain matching answers MATCH only when an anchor exists.
     function setAnchors(bytes32 payeeRef, uint8 anchors) external onlyOrg {
         Binding storage b = _bindings[msg.sender][payeeRef];
+        _settleMaturedChange(msg.sender, payeeRef, b);
         if (b.state != State.BOUND && b.state != State.FROZEN) revert BadState(b.state);
         b.anchors = anchors;
         emit AnchorsSet(msg.sender, payeeRef, anchors);
@@ -241,6 +251,8 @@ contract PayeeRegistry is EIP712 {
         b.payout = address(0);
         b.tier = Tier.NONE;
         b.anchors = 0;
+        b.realAccountCommit = bytes32(0);
+        b.realProofType = PROOF_NONE;
         b.pendingPayout = address(0);
         b.pendingAt = 0;
         emit Revoked(msg.sender, payeeRef);
@@ -323,10 +335,12 @@ contract PayeeRegistry is EIP712 {
         emit ChangeRequested(org, payeeRef, newPayout, b.pendingAt);
     }
 
-    /// @notice The current payout or the org can cancel a pending change (e.g. it was not really them).
+    /// @notice The current payout or the org can cancel a pending change (e.g. it was not really them),
+    ///         but only while the cooldown is still running. Once it has passed, the change is in force.
     function cancelChange(address org, bytes32 payeeRef) external {
         Binding storage b = _bindings[org][payeeRef];
         if (b.pendingPayout == address(0)) revert NoPendingChange();
+        if (block.timestamp >= b.pendingAt) revert ChangeAlreadyEffective();
         if (msg.sender != b.payout && msg.sender != org) revert NotPayout();
         b.pendingPayout = address(0);
         b.pendingAt = 0;
@@ -345,6 +359,7 @@ contract PayeeRegistry is EIP712 {
     ///         commitment to the account the payee is really paid on, on any chain (CAIP-10 style).
     function setRealAccount(address org, bytes32 payeeRef, bytes32 commit, uint8 proofType) external {
         Binding storage b = _bindings[org][payeeRef];
+        _settleMaturedChange(org, payeeRef, b);
         if (b.state != State.BOUND && b.state != State.FROZEN) revert BadState(b.state);
         if (msg.sender == org) {
             if (proofType != PROOF_PAYER_ATTESTED) revert BadProofType();

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.30;
 
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
@@ -22,6 +22,10 @@ import {IFiatTokenBlocklist} from "./interfaces/IFiatTokenBlocklist.sol";
 ///           - an approver has co-signed on-chain when the claim is above the threshold, goes to a new or
 ///             changed payout, or goes to a payer-attested address.
 ///         `check()` runs the exact same rules without moving anything (an honest dry run).
+/// @custom:upgrade-strategy Not upgradeable. Each Mandate is a fixed EIP-1167 clone of one immutable
+///         implementation; nothing can change its code or its registry. A fix means a new factory and new
+///         Mandates: the owner moves to the new Mandate, the treasury revokes the old allowance and grants a
+///         new one, and payees bind again in the registry the new Mandate uses.
 contract Mandate is EIP712, ReentrancyGuard, Initializable {
     using SafeERC20 for IERC20;
 
@@ -139,6 +143,10 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
 
     uint64 public anchorSeq;
     bytes32 public anchorHead;
+
+    /// The payout address and binding version an approver saw when co-signing a claim. A co-sign only
+    /// counts while the payee's binding is still exactly that one.
+    mapping(bytes32 claimId => bytes32 binding) public cosignedFor;
 
     // ------------------------------------------------------------------ events
 
@@ -316,7 +324,9 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
         Claim memory c = abi.decode(claim, (Claim));
         bytes32 claimId = claimIdOf(c);
         if (settled[obligationIdOf(c.payeeRef, c.refHash)]) revert AlreadySettledError();
+        PayeeRegistry.PayeeInfo memory p = registry.payeeOf(address(this), c.payeeRef);
         cosignedBy[claimId] = msg.sender;
+        cosignedFor[claimId] = _bindingKey(p.payout, p.version);
         emit Cosigned(claimId, c.payeeRef, c.token, c.amount, msg.sender);
     }
 
@@ -324,6 +334,7 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
         address approver = cosignedBy[claimId];
         if (msg.sender != approver && msg.sender != owner) revert NotOwnerOrApprover();
         delete cosignedBy[claimId];
+        delete cosignedFor[claimId];
         emit CosignRevoked(claimId, msg.sender);
     }
 
@@ -452,6 +463,7 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
 
     function acceptOwnership() external {
         if (msg.sender != pendingOwner) revert NotOwner();
+        if (isAgent[msg.sender]) revert RoleConflict(msg.sender);
         emit OwnershipTransferred(owner, msg.sender);
         owner = msg.sender;
         pendingOwner = address(0);
@@ -546,7 +558,10 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
 
         // Valid claim. Does a human have to sign first?
         address approver = cosignedBy[claimId];
-        if (approver == address(0) || !isApprover[approver]) {
+        if (
+            approver == address(0) || !isApprover[approver]
+                || cosignedFor[claimId] != _bindingKey(p.payout, p.version)
+        ) {
             e.outcome = Outcome.ESCALATED;
             if (attested) return _reason(e, Reason.NEEDS_COSIGN_ATTESTED_PAYEE);
             if (lastPaidVersion[c.payeeRef] != p.version) return _reason(e, Reason.NEEDS_COSIGN_NEW_PAYOUT);
@@ -554,6 +569,10 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
         }
         e.outcome = Outcome.PAYABLE;
         e.reason = Reason.NONE;
+    }
+
+    function _bindingKey(address payout, uint32 version) private pure returns (bytes32) {
+        return keccak256(abi.encode(payout, version));
     }
 
     function _reason(Evaluation memory e, Reason r) private pure returns (Evaluation memory) {

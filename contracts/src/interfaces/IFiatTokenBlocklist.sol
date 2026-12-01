@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.30;
 
 /// @notice The blocklist view exposed by Circle's FiatToken (USDC and EURC on Arc).
 interface IFiatTokenBlocklist {
