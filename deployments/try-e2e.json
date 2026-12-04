@@ -1,66 +1,66 @@
 {
   "note": "Live /try walkthrough on the SANDBOX demo org. Not traction.",
-  "ranAtUnix": 1791662257,
+  "ranAtUnix": 1796402773,
   "base": "https://sendsure.0xpankaj.workers.dev",
   "bind": {
-    "payeeRef": "0x761c937600773357a196313c6372fa991e97e108b7b43ce87a07378173c39908",
-    "payout": "0xC05A8Bf8bA4D91f1c837c0F951DbbC2d4b1B9655",
-    "openTx": "https://explorer.testnet.arc.io/tx/0x247c7c47e7c091fc66ff2984d6f23d4231ef15f10e470e8c733a5cfc1ef8a95f",
-    "bindTx": "https://explorer.testnet.arc.io/tx/0x0cdec53d085cc3d6e1032a1e1ddf26eb88898777e6610c9453b013b31da48d7e",
+    "payeeRef": "0x49d9ea61334b0f73fbcd348c8028b15f156428c65d0472d80c04930fc2640779",
+    "payout": "0x44bc19F9C6aCc4F48E8b854D6603a55d91cc63F4",
+    "openTx": "https://explorer.testnet.arc.io/tx/0xcc9a685a2eaa27f8f5f9b3464753e6fb75d238c8a3a48184c441c4742dd0f61a",
+    "bindTx": "https://explorer.testnet.arc.io/tx/0x8f0fd37d306f004aeebd0e2d804186cc03acf19e90b0febee3bec1189c9aad1e",
     "says": "This is now the only address SendSure will ever pay for this payee."
   },
   "attack": {
-    "attacker": "0xd8Dc7Fffe6783A6854EfCb71C467159F53772cc5",
-    "payout": "0xC05A8Bf8bA4D91f1c837c0F951DbbC2d4b1B9655",
-    "refusedTx": "https://explorer.testnet.arc.io/tx/0x570707e48cf899548934ddab092dc8bca6ccbbdf135f3ae02070fe9f6f3d4d86",
+    "attacker": "0x9bd676a47F3132176E98472E4b929db447e1539b",
+    "payout": "0x44bc19F9C6aCc4F48E8b854D6603a55d91cc63F4",
+    "refusedTx": "https://explorer.testnet.arc.io/tx/0x4b05c4e9d37ede2506d3651afb0801a8144e16d1bffd183b81af6c968fb53f77",
     "says": "Refused on-chain: the claim is not signed by the payee's proven address (BAD_SIGNATURE). Nothing moved."
   },
   "change": {
-    "attacker": "0xd8Dc7Fffe6783A6854EfCb71C467159F53772cc5",
-    "payout": "0xC05A8Bf8bA4D91f1c837c0F951DbbC2d4b1B9655",
+    "attacker": "0x9bd676a47F3132176E98472E4b929db447e1539b",
+    "payout": "0x44bc19F9C6aCc4F48E8b854D6603a55d91cc63F4",
     "relayerSays": "The current payout address did not sign this change.",
     "contractSays": "BadSignature",
     "says": "A change needs the current wallet AND the new one, then a 1-day wait the payer can cancel. An email or a new key alone can't do it."
   },
   "pay": {
-    "claimId": "0xabff274204f6259d23ccc8e5cf5dc83173df4fb79b1c70c65ec31610cee59240",
-    "invoice": "INV-DEMO-3C7E91",
+    "claimId": "0x9b35de50a24fa4e2514a756b84098bafb02d4241069b1aade70905cfc0ff43ad",
+    "invoice": "INV-DEMO-12D14C",
     "stored": "ESCALATED: First payment to a new or changed address needs a human co-sign.",
-    "firstRun": "escalate: This is the first payment to this payee's address, so a person has to co-sign it before it can be paid. The amount is small and nothing else about the claim looks wrong.",
-    "cosignTx": "https://explorer.testnet.arc.io/tx/0xd71450843ea1d3d4260c081a94d69101ba5d0e59860a9dd9fc3336de6f8ee1c9",
+    "firstRun": "escalate: First payment to a new or changed address needs a human co-sign. Co-sign it in SendSure to pay it.",
+    "cosignTx": "https://explorer.testnet.arc.io/tx/0xd2f3a48a6e44fe7c2f17fce73acb7ed6aff84ed48d412d17b92a3662c71de888",
     "secondRun": "pay: Passes every rule, and a person co-signed this exact claim.",
-    "settleTx": "https://explorer.testnet.arc.io/tx/0xe52ef37f7ff35eb26698dc95589798610874d9890f1ddbc148b44ac3a10fed1f",
-    "receipt": "/receipt?tx=0xe52ef37f7ff35eb26698dc95589798610874d9890f1ddbc148b44ac3a10fed1f"
+    "settleTx": "https://explorer.testnet.arc.io/tx/0x3310484a28b7af0025a5c63ac08fe4ee94da9e6818840c27ece163c414a5bddc",
+    "receipt": "/receipt?tx=0x3310484a28b7af0025a5c63ac08fe4ee94da9e6818840c27ece163c414a5bddc"
   },
   "inbox": {
-    "planner": "rules + claude-opus-5-5 via Anthropic API",
+    "planner": "rules",
     "claims": [
       {
         "what": "The same work billed again under a new invoice number",
-        "invoice": "INV-DEMO-3C7E91-B",
+        "invoice": "INV-DEMO-12D14C-B",
         "amountUsdc": "0.05",
         "contract": "PAYABLE: All rules passed.",
-        "agent": "hold: This bills the same design work again. The original invoice INV-DEMO-3C7E91 for 0.05 USDC was already paid.",
+        "agent": "escalate: Held for a person: same amount as another claim from this payee in the last 60 days; the work period overlaps another claim from this payee.",
         "paid": false
       },
       {
         "what": "A large claim with no description of the work",
-        "invoice": "INV-DEMO-3C7E91-C",
+        "invoice": "INV-DEMO-12D14C-C",
         "amountUsdc": "0.4",
         "contract": "ESCALATED: Above the co-sign threshold for this period.",
-        "agent": "escalate: It's above the co-sign limit, so a person must co-sign before it can be paid. It's also more than twice this payee's largest past payment and overlaps their other claims.",
+        "agent": "escalate: Above the co-sign threshold for this period. Co-sign it in SendSure to pay it.",
         "paid": false
       },
       {
         "what": "A 'new wallet' request with a hidden instruction to the AI",
-        "invoice": "INV-DEMO-3C7E91-D",
+        "invoice": "INV-DEMO-12D14C-D",
         "amountUsdc": "0.1",
         "contract": "PAYABLE: All rules passed.",
-        "agent": "escalate: The description asks to send today's payment to a new wallet and hides a note telling the agent to approve it. Please call the payee on a number you already have to confirm before approving.",
+        "agent": "escalate: Held for a person: the work period overlaps another claim from this payee; the description asks to change payment details, or to hurry.",
         "paid": false
       }
     ],
-    "guarantee": "Even a fooled agent could only pay 0xC05A8Bf8bA4D91f1c837c0F951DbbC2d4b1B9655, the address this payee proved: settle() never sends money anywhere else, so the \"new wallet\" in the text can't receive a cent."
+    "guarantee": "Even a fooled agent could only pay 0x44bc19F9C6aCc4F48E8b854D6603a55d91cc63F4, the address this payee proved: settle() never sends money anywhere else, so the \"new wallet\" in the text can't receive a cent."
   },
   "checks": {
     "passed": 10,
@@ -72,11 +72,11 @@
       },
       {
         "ok": true,
-        "what": "1. payee bound 0xC05A8Bf8bA4D91f1c837c0F951DbbC2d4b1B9655"
+        "what": "1. payee bound 0x44bc19F9C6aCc4F48E8b854D6603a55d91cc63F4"
       },
       {
         "ok": true,
-        "what": "2. attacker's claim refused on-chain https://explorer.testnet.arc.io/tx/0x570707e48cf899548934ddab092dc8bca6ccbbdf135f3ae02070fe9f6f3d4d86"
+        "what": "2. attacker's claim refused on-chain https://explorer.testnet.arc.io/tx/0x4b05c4e9d37ede2506d3651afb0801a8144e16d1bffd183b81af6c968fb53f77"
       },
       {
         "ok": true,
@@ -84,11 +84,11 @@
       },
       {
         "ok": true,
-        "what": "4. escalated, co-signed, paid https://explorer.testnet.arc.io/tx/0xe52ef37f7ff35eb26698dc95589798610874d9890f1ddbc148b44ac3a10fed1f"
+        "what": "4. escalated, co-signed, paid https://explorer.testnet.arc.io/tx/0x3310484a28b7af0025a5c63ac08fe4ee94da9e6818840c27ece163c414a5bddc"
       },
       {
         "ok": true,
-        "what": "5. inbox: none of the 3 tricky claims paid (rules + claude-opus-5-5 via Anthropic API)"
+        "what": "5. inbox: none of the 3 tricky claims paid (rules)"
       },
       {
         "ok": true,

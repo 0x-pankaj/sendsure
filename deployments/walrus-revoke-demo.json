@@ -1,0 +1,17 @@
+{
+  "ranAt": "2026-12-04T16:48:14.427Z",
+  "publication": "0x46c010e936864202b3c1b698e2c7be6830c0e0a851941f6dbea59142806d7c2c",
+  "collection": "https://suiscan.xyz/testnet/tx/2XhCZZECPyUo42CK3rJ6RQmuKQCQJECJg72nd1eotDee",
+  "writer": "0xacb95ede1346d1651ba1af2e02eae21f2a2fe938d10ff4a3dc807dd33b78218f",
+  "1 issued": {
+    "cap": "0x26df5e4fadcb0f9c65b3183e1c8e0cdc61bd68250c73ab5ccbee44b87353e6cf",
+    "tx": "https://suiscan.xyz/testnet/tx/7UdoaVnQcWdFLdQ2kQf6JmfPMeARA2PBcBGPdhf6116B"
+  },
+  "2 wrote": {
+    "entry": 0,
+    "tx": "https://suiscan.xyz/testnet/tx/GFy3veDrrs4zzo55b3sZX17bwvKwKxxtqYFYfc1wmmnz"
+  },
+  "3 revoked": "https://suiscan.xyz/testnet/tx/8TuCkExSfKjNfRxznS5v6pYaEPDxhuAGbMWRrWCCojsc",
+  "revoked?": true,
+  "4 refused": "publication::EPublisherCapRevoked"
+}

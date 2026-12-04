@@ -20,6 +20,10 @@ on Arc against it, in a browser, with no SendSure server:
 | Writer | the agent's own Sui key, holding a revocable PublisherCap `0x7dbc…82ce` (the owner key keeps the OwnerCap) |
 | Storage | Walrus testnet, 53 epochs, uploaded through a public publisher and read back before it is registered |
 
+It is the public receipt page that [Morse Receipts](https://receipts.morsecms.xyz) lists as planned, built for agent
+payments, and it uses the [Morse Agent Publisher](https://agentpublisher.morsecms.xyz) recipe as designed: the agent
+has its own Sui key and a PublisherCap for one publication, and the owner can revoke it with one call.
+
 ## How a payment is checked
 
 1. **Arc**: read the transaction's Mandate events. `Settled` carries the business (the Mandate address), the
@@ -50,6 +54,14 @@ contract's rules pass. Walrus makes the agent's reasoning public and checkable; 
 Only sandbox and first-party test businesses are published, because Walrus is public and a record carries payout
 addresses, amounts and the model's reasoning. For outside businesses this would be opt-in, and it is not built.
 
+## The owner's off switch, proven
+
+[`scripts/revoke-demo.ts`](scripts/revoke-demo.ts) runs it on a throwaway key, never the agent's, in a separate
+`cap-demo` collection ([result](../../deployments/walrus-revoke-demo.json)): the owner issues a PublisherCap, the key
+writes an entry, the owner revokes the cap, and the key's next write is refused on Sui with
+`publication::EPublisherCapRevoked`. The same call stops the agent: `morse cap revoke 0x7dbc…82ce`. (Then the agent
+can't write receipts, so it pays nothing.)
+
 ## Files
 
 | File | What it does |
@@ -62,6 +74,7 @@ addresses, amounts and the model's reasoning. For outside businesses this would 
 | [`src/ui.ts`](src/ui.ts), [`public/`](public/) | The verifier page. |
 | [`scripts/verify.ts`](scripts/verify.ts), [`scripts/verify-org.ts`](scripts/verify-org.ts) | The same checks from a terminal. |
 | [`scripts/backfill.ts`](scripts/backfill.ts) | Publishes a business's existing log, oldest first. |
+| [`scripts/revoke-demo.ts`](scripts/revoke-demo.ts) | Issue, write, revoke, refused: the PublisherCap off switch on a throwaway key. |
 
 ## Try it
 
