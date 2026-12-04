@@ -2,7 +2,7 @@
 //
 //   POST /api/publish {org, seq}   called by the SendSure agent before it pays (service binding + secret):
 //                                  publishes the decisions of that business up to `seq` that Morse lacks, at most
-//                                  8 per call (longer calls were cut off after about a minute; scripts/backfill.ts
+//                                  4 per call (longer calls were cut off after about a minute; scripts/backfill.ts
 //                                  does long histories)
 //   GET  /api/receipt?org=&seq=    where one decision lives on Morse and Walrus
 //   GET  /                         the verifier page (public/): runs in the visitor's browser
@@ -93,7 +93,7 @@ export class OrgPublisher extends DurableObject<Env> {
     const had = entry?.revisions.length ?? 0;
     const rows = (
       await this.env.DB.prepare(
-        "SELECT seq, record, hash FROM decisions WHERE org = ? AND seq > ? AND (? IS NULL OR seq <= ?) ORDER BY seq LIMIT 8",
+        "SELECT seq, record, hash FROM decisions WHERE org = ? AND seq > ? AND (? IS NULL OR seq <= ?) ORDER BY seq LIMIT 4",
       )
         .bind(org, had, seq, seq)
         .all<{ seq: number; record: string; hash: `0x${string}` }>()

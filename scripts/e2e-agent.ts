@@ -35,7 +35,7 @@ import {
   type OrgRules,
 } from "@sendsure/chain";
 import { parseCsvRecords, toBeancount, toHledger, toJournalCsv, toStatementCsv } from "@sendsure/core";
-import { verifyArcTx } from "@sendsure/walrus";
+import { verifyArcTx, verifyOrg } from "@sendsure/walrus";
 import { arg, loadEnv, need } from "./lib/env";
 import { api, bindMessage, check, failed, postRelay, signInAs, withChecks } from "./lib/relay";
 
@@ -141,6 +141,12 @@ const d3 = decisionFor(run3, b.claimId);
 check(b.outcome === "PAYABLE" && d3?.action !== "pay" && !d3?.tx, `run #3: INV-B passes the contract but the agent says ${d3?.action} (${d3?.reason})`);
 if (process.env.EXPECT_MODEL) {
   check(/claude/i.test(String(run3.planner)) && Boolean(d3?.model?.reason), `the model reviewed run #3 (${run3.planner}): ${d3?.model?.action}: ${d3?.model?.reason}`);
+}
+
+// 4b. Walrus: after the last run (decisions published before the anchor), the whole business checks out there.
+if (d2?.walrus && d2.walrus.state !== "off") {
+  const v = await verifyOrg(org);
+  check(v.verified, `the whole business verifies on Walrus: ${v.revisions.length} decisions, ${v.paymentsVerified}/${v.payments} payments, anchor #${v.anchor?.number} = decision ${v.anchor?.decision}${v.problems.length ? ` (${v.problems.join(" ")})` : ""}`);
 }
 
 // 5. Replay the paid decision: no model, just the chain, the signature, check() at the recorded block,

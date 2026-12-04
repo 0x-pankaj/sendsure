@@ -194,14 +194,15 @@ async function explorerEvents(org: string): Promise<ArcEvent[]> {
  * From the RPC: the blocks right after each decision's block (records name the block they were decided at), and
  * the newest blocks up to the chain head, which Arc's explorer may not have indexed yet.
  */
-async function blockEvents(org: string, revisions: RevisionCheck[], arc: ReturnType<typeof arcClient>, tailFrom: bigint | null, span = 3000n): Promise<ArcEvent[]> {
+async function blockEvents(org: string, revisions: RevisionCheck[], arc: ReturnType<typeof arcClient>, tailFrom: bigint | null, tailOnly: boolean, span = 3000n): Promise<ArcEvent[]> {
   const latest = await arc.getBlockNumber();
   const tail = (() => {
     const floor = latest > 50_000n ? latest - 50_000n : 0n;
     const from = tailFrom !== null && tailFrom > floor ? tailFrom : floor;
     return [from, latest] as [bigint, bigint];
   })();
-  const blocks = revisions
+  // When the explorer answered, only the newest blocks (which it may not have indexed yet) are read here.
+  const blocks = (tailOnly ? [] : revisions)
     .map((r) => (r.record?.check as { block?: string } | undefined)?.block)
     .filter((b): b is string => !!b)
     .map(BigInt)
@@ -237,7 +238,7 @@ export async function verifyOrg(org: string, opts: { arcRpcUrl?: string; onProgr
     fromExplorer = null;
   }
   const lastIndexed = fromExplorer?.length ? fromExplorer.reduce((m, e) => (BigInt(e.block) > m ? BigInt(e.block) : m), 0n) : null;
-  const fromRpc = await blockEvents(org, log.revisions, arc, lastIndexed);
+  const fromRpc = await blockEvents(org, log.revisions, arc, lastIndexed, fromExplorer !== null);
   const seen = new Set<string>();
   const events = [...(fromExplorer ?? []), ...fromRpc].filter((e) => {
     const k = `${e.tx.toLowerCase()}:${e.name}:${e.hash.toLowerCase()}`;
