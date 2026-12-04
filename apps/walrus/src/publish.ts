@@ -60,17 +60,16 @@ export function morseClients(fetchImpl: typeof fetch = (...a) => fetch(...a)) {
 export class DecisionPublisher {
   private readonly c: ReturnType<typeof morseClients>;
   private readonly adapter: KeypairAdapter;
-  private readonly writer: HttpPublisherWriteAdapter;
+  private readonly writers: { url: string; w: HttpPublisherWriteAdapter }[];
   private readonly entries = new Map<string, number>();
 
   constructor(secretKey: string, fetchImpl: typeof fetch = (...a) => fetch(...a)) {
     this.c = morseClients(fetchImpl);
     this.adapter = KeypairAdapter.fromSecretKey(secretKey, this.c.client);
-    this.writer = HttpPublisherWriteAdapter.fromConfig({
-      publisherUrl: MORSE.publisherUrl,
-      ownerAddress: toSuiAddress(MORSE.agentAddress),
-      fetch: fetchImpl,
-    });
+    this.writers = MORSE.publisherUrls.map((url) => ({
+      url,
+      w: HttpPublisherWriteAdapter.fromConfig({ publisherUrl: url, ownerAddress: toSuiAddress(MORSE.agentAddress), fetch: fetchImpl }),
+    }));
   }
 
   /** The business's entry, or null if it has never published. */
@@ -107,7 +106,7 @@ export class DecisionPublisher {
     const bytes = new TextEncoder().encode(d.record);
     // Morse rejects non-deletable blobs (entry::EBlobNotDeletable, "platform policy"). Deleting one would leave
     // the Arc decision hash with no matching revision, which the verifier reports as missing.
-    const up = await this.writer.uploadBlob(bytes, { epochs: MORSE.epochs, deletable: true });
+    const up = await this.upload(bytes);
     await this.readBack(up.blobId, d.record);
 
     const common = {
@@ -125,6 +124,19 @@ export class DecisionPublisher {
     const r = await publishDirect(this.adapter, morse, { ...common, entryId: entry.id });
     if (r.revisionId !== want) throw new Error(`Morse put decision ${d.seq} of ${d.org} at revision ${r.revisionId}, expected ${want}`);
     return { org: d.org, seq: d.seq, entryId: entry.id, revisionId: r.revisionId, blobId: up.blobId, blobObjectId: up.blobObjectId, digest: r.digest, reused: false };
+  }
+
+  /** Tries each public publisher in turn; the first that stores the blob (and sends the Blob object to the agent) wins. */
+  private async upload(bytes: Uint8Array) {
+    const errors: string[] = [];
+    for (const { url, w } of this.writers) {
+      try {
+        return await w.uploadBlob(bytes, { epochs: MORSE.epochs, deletable: true });
+      } catch (err) {
+        errors.push(`${new URL(url).host}: ${String(err).slice(0, 120)}`);
+      }
+    }
+    throw new Error(`no Walrus publisher took the upload (${errors.join("; ")})`);
   }
 
   /** Testnet storage nodes can lag a fresh upload: retry the aggregator for up to ~20 s. */

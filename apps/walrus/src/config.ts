@@ -20,6 +20,19 @@ export const MORSE = {
   /** Walrus testnet allows at most 53 epochs ahead (one epoch is a day on testnet). */
   epochs: 53,
   publisherUrl: "https://publisher.walrus-testnet.walrus.space",
+  /**
+   * Public testnet publishers pay the WAL for an upload, and any one of them can run dry: Mysten's answered
+   * "could not find WAL coins with sufficient balance" on Dec 4, and the agent rightly refused to pay. So
+   * uploads try these in order. All of them were checked with a real upload on Dec 4.
+   */
+  publisherUrls: [
+    "https://publisher.walrus-testnet.walrus.space",
+    "https://walrus-testnet-publisher.nami.cloud",
+    "https://walrus-testnet-publisher.stakely.io",
+    "https://walrus-testnet-publisher.nodes.guru",
+    "https://walrus-testnet-publisher.chainbase.online",
+    "https://walrus-testnet-publisher.redundex.com",
+  ],
   aggregatorUrl: "https://aggregator.walrus-testnet.walrus.space",
   suiRpcUrl: "https://fullnode.testnet.sui.io:443",
 };
