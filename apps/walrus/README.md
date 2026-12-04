@@ -9,7 +9,9 @@ passes to `Mandate.settle()` on Arc. Until now those records lived only in SendS
 Now the agent writes each decision to **Walrus through Morse before it pays**, and anyone can check a payment
 on Arc against it, in a browser, with no SendSure server:
 
-**Verifier:** https://sendsure-walrus.0xpankaj.workers.dev
+**Verifier:** https://sendsure-walrus.0xpankaj.workers.dev. Start with the Dec 4 payment
+[`0xbad8b8b7…`](https://sendsure-walrus.0xpankaj.workers.dev/?q=0xbad8b8b721ede711204b1c304cf1aea695fab43b9887826452712e1ca25dad4a)
+(0.3 USDC; its decision went to Walrus 2 s before the money moved), then press **change one byte** on a card.
 
 | | |
 |---|---|
@@ -26,12 +28,17 @@ on Arc against it, in a browser, with no SendSure server:
 3. **Walrus**: download every revision and recompute each record's hash:
    `keccak256(abi.encode(prevHash, keccak256(recordBytes)))`. Each record names the hash before it, back to the
    genesis hash, so a missing, edited or reordered record breaks the chain.
-4. **Match**: the `decisionHash` on Arc must be the hash of a linked revision. `Anchored` events (the log head the
-   agent writes on Arc after each run) must equal the hash of the revision they cover.
+4. **Match** ([`src/analyze.ts`](src/analyze.ts), a pure function): every payment, refusal and escalation on Arc must
+   carry the hash of a linked revision (a payment with no record is reported, not skipped), and every log head the
+   agent anchored on Arc after a run must be the hash of a linked revision, so a missing tail fails too.
+   [`test/analyze.test.ts`](test/analyze.test.ts) feeds it a changed byte, swapped records, a missing tail, an orphan
+   payment and a record from another business.
+5. **When**: for each payment, the Sui checkpoint time of the revision against the Arc block time: "on Walrus 2 s
+   before this payment", or "backfilled" for decisions made before Dec 4.
 
-Arc's public RPC no longer returns old transactions by hash, so the verifier falls back to Arc's explorer for the
-block and reads the logs there. To check a whole business, it looks for each decision's events in the blocks right
-after the block the record names.
+Arc events come from Arc's explorer (every log of the Mandate, paged) plus the RPC for the newest blocks, which the
+explorer can lag on. Arc's public RPC no longer returns old transactions by hash, so a tx lookup falls back to the
+explorer for the block.
 
 ## The rule this adds to the agent
 
@@ -48,7 +55,8 @@ addresses, amounts and the model's reasoning. For outside businesses this would 
 | File | What it does |
 |---|---|
 | [`src/publish.ts`](src/publish.ts) | `DecisionPublisher`: uploads a record's exact bytes to Walrus, reads them back, and registers the revision on Morse with the agent's PublisherCap. Safe to retry; refuses gaps and out-of-order writes. |
-| [`src/verify.ts`](src/verify.ts) | `verifyArcTx`, `verifyOrg`, `loadOrgLog`: the checks above. Runs the same in Node, a Worker and a browser. |
+| [`src/verify.ts`](src/verify.ts) | `verifyArcTx`, `verifyOrg`, `loadOrgLog`: reads Sui, Walrus and Arc. Runs the same in Node, a Worker and a browser. |
+| [`src/analyze.ts`](src/analyze.ts) | The verdict, as a pure function of what was read. |
 | [`src/log.ts`](src/log.ts) | The decision hash, copied from [`apps/web/lib/decisionLog.ts`](../web/lib/decisionLog.ts). [`test/log.test.ts`](test/log.test.ts) pins them together, with a real Walrus record as the fixture. |
 | [`src/worker.ts`](src/worker.ts) | The `sendsure-walrus` Worker: `POST /api/publish` for the agent (service binding + secret), one Durable Object per business so writes stay in order, a cron that catches up, and the verifier page. |
 | [`src/ui.ts`](src/ui.ts), [`public/`](public/) | The verifier page. |
@@ -60,11 +68,11 @@ addresses, amounts and the model's reasoning. For outside businesses this would 
 ```bash
 # no key, no account: read a decision with the stock Morse CLI
 morse --network testnet entry list -P 0x46c010e936864202b3c1b698e2c7be6830c0e0a851941f6dbea59142806d7c2c -C decisions
-morse --network testnet entry read 0 3 -P 0x46c010e936864202b3c1b698e2c7be6830c0e0a851941f6dbea59142806d7c2c -C decisions --via-aggregator
+morse --network testnet entry read 4 1 -P 0x46c010e936864202b3c1b698e2c7be6830c0e0a851941f6dbea59142806d7c2c -C decisions --via-aggregator
 
 # check a payment or a whole business from a terminal
-pnpm --filter @sendsure/walrus verify 0x9b5de3ac5b78ee9b43e3c37ffb1f1f368cf7d5cd5606c4b11b23813270b36e36
-pnpm --filter @sendsure/walrus verify:org 0x40f9bE667B39229be3E0F251135B7C57896FAfed
+pnpm --filter @sendsure/walrus verify 0xbad8b8b721ede711204b1c304cf1aea695fab43b9887826452712e1ca25dad4a
+pnpm --filter @sendsure/walrus verify:org --all
 pnpm --filter @sendsure/walrus test
 ```
 

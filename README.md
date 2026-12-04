@@ -9,6 +9,10 @@ the last decimal.
 **Demo video (2:46):** https://youtu.be/lUCKLU_cWYI · one real fraud case and how SendSure stops that bill, the
 full flow on Arc testnet, ERPNext and the books, and the first real payment on Arc mainnet.
 
+**New, Dec 2026: [SendSure on Walrus](apps/walrus/README.md).** Before the agent pays, it writes its decision to Walrus
+through Morse, and anyone can check a payment against it with no SendSure server:
+https://sendsure-walrus.0xpankaj.workers.dev (Arc + Walrus Challenge).
+
 **Live on Arc testnet:** https://sendsure.0xpankaj.workers.dev · [Roadmap](ROADMAP.md) · [What we store](https://sendsure.0xpankaj.workers.dev/data)
 
 **Mainnet beta, since Oct 17:** https://sendsure-mainnet.0xpankaj.workers.dev · real USDC on Arc mainnet (chain 5042),

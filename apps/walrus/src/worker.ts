@@ -1,7 +1,9 @@
 // sendsure-walrus: the Worker that puts SendSure's decision log on Walrus through Morse, and serves the verifier.
 //
 //   POST /api/publish {org, seq}   called by the SendSure agent before it pays (service binding + secret):
-//                                  publishes every decision of that business up to `seq` that Morse lacks
+//                                  publishes the decisions of that business up to `seq` that Morse lacks, at most
+//                                  8 per call (longer calls were cut off after about a minute; scripts/backfill.ts
+//                                  does long histories)
 //   GET  /api/receipt?org=&seq=    where one decision lives on Morse and Walrus
 //   GET  /                         the verifier page (public/): runs in the visitor's browser
 //   cron, every minute             catches up businesses whose newest decisions are not on Morse yet
@@ -91,7 +93,7 @@ export class OrgPublisher extends DurableObject<Env> {
     const had = entry?.revisions.length ?? 0;
     const rows = (
       await this.env.DB.prepare(
-        "SELECT seq, record, hash FROM decisions WHERE org = ? AND seq > ? AND (? IS NULL OR seq <= ?) ORDER BY seq LIMIT 25",
+        "SELECT seq, record, hash FROM decisions WHERE org = ? AND seq > ? AND (? IS NULL OR seq <= ?) ORDER BY seq LIMIT 8",
       )
         .bind(org, had, seq, seq)
         .all<{ seq: number; record: string; hash: `0x${string}` }>()
