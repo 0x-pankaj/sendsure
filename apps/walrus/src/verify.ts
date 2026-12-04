@@ -91,6 +91,18 @@ function blobIdOf(b: Uint8Array) {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+/** Public endpoints rate-limit a burst of reads (Sui's fullnode answers "Too Many Requests"): retry those. */
+async function retry<T>(fn: () => Promise<T>, attempts = 5): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (i >= attempts - 1 || !/too many|429|rate|fetch failed|timeout|network|503|502|ECONNRESET/i.test(String(err))) throw err;
+      await new Promise((r) => setTimeout(r, 800 * 2 ** i + Math.random() * 400));
+    }
+  }
+}
+
 async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let next = 0;
@@ -127,19 +139,20 @@ export async function loadOrgLog(org: string, c = morseClients(), onProgress?: P
   }
   onProgress?.("sui", `Entry #${entry.id}: ${entry.revisions.length} revisions`);
   let done = 0;
-  const raw = await mapLimit([...entry.revisions], 6, async (rev): Promise<RevisionCheck> => {
+  const raw = await mapLimit([...entry.revisions], 4, async (rev): Promise<RevisionCheck> => {
     const blobObjectId = rev.blobRef.kind === "blob" ? String(rev.blobRef.blobObjectId) : `quilt:${String(rev.blobRef.patchId)}`;
     const base = { revisionId: rev.id, blobObjectId, author: rev.author, linked: false, seq: null, hash: null, record: null };
+    const objectId = rev.blobRef.kind === "blob" ? String(rev.blobRef.blobObjectId) : null;
     try {
       const [bytes, info] = await Promise.all([
-        c.blobs.readBlobRef(rev.blobRef),
-        rev.blobRef.kind === "blob" ? blobInfo(c.client, rev.blobRef.blobObjectId).catch(() => null) : null,
+        retry(() => c.blobs.readBlobRef(rev.blobRef)),
+        objectId ? retry(() => blobInfo(c.client, objectId)).catch(() => null) : null,
       ]);
       onProgress?.("walrus", `Downloaded ${++done} of ${entry.revisions.length} records`);
       return { ...base, blobId: info?.blobId ?? null, writtenTx: info?.writtenTx ?? null, writtenAtMs: info?.writtenAtMs ?? null, raw: new TextDecoder().decode(bytes) };
     } catch (err) {
       onProgress?.("walrus", `Downloaded ${++done} of ${entry.revisions.length} records`);
-      return { ...base, blobId: null, raw: null, error: String(err).slice(0, 200) };
+      return { ...base, blobId: null, raw: null, error: `could not be downloaded: ${String(err).slice(0, 160)}` };
     }
   });
   const linked = linkRevisions(org, raw);

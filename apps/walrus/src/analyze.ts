@@ -134,7 +134,12 @@ export function analyze(org: string, input: RevisionCheck[], events: ArcEvent[],
   const problems: string[] = [];
   if (!intact) {
     const r = revisions[firstBroken]!;
-    problems.push(`Decision ${r.revisionId + 1} on Walrus does not link to the one before it (${r.error ?? "edited, reordered or from another business"}), so it and everything after it are untrusted.`);
+    const unread = revisions.filter((x) => x.raw === null).length;
+    problems.push(
+      r.raw === null
+        ? `Decision ${r.revisionId + 1}${unread > 1 ? ` (and ${unread - 1} more)` : ""} could not be downloaded, so the chain from there on is unchecked. That is a read failure, not proof of tampering: check again.`
+        : `Decision ${r.revisionId + 1} on Walrus does not link to the one before it (edited, reordered or from another business), so it and everything after it are untrusted.`,
+    );
   }
   if (anchor && !anchor.onWalrus)
     problems.push(`The log head the agent last anchored on Arc (anchor #${anchor.number}) is not the hash of any decision on Walrus: Walrus is missing decisions, or holds different ones.`);

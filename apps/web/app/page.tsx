@@ -290,6 +290,12 @@ export default function Home() {
                 <b>Cash short?</b> The oldest work is paid first. Autopilot runs it whenever something changes.
               </span>
             </li>
+            <li>
+              <span>
+                <b>No Walrus receipt, no payment.</b> On testnet, each decision goes to Walrus first, so anyone can{" "}
+                <a href="https://sendsure-walrus.0xpankaj.workers.dev">check a payment without us</a>.
+              </span>
+            </li>
           </ul>
           <a className="btn secondary" href="/org">
             Set up your team
