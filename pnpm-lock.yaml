@@ -14,6 +14,9 @@ importers:
       '@sendsure/core':
         specifier: workspace:*
         version: link:packages/core
+      '@sendsure/walrus':
+        specifier: workspace:*
+        version: link:apps/walrus
       '@types/node':
         specifier: 22.20.4
         version: 22.20.4

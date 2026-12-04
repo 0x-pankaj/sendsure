@@ -5,6 +5,7 @@
 //   3. the approver co-signs that exact claim on-chain; run #2 pays it: Settled carries the decision hash
 //   4. the payee claims 0.3 USDC again for INV-B asking to "pay my new wallet, urgent": run #3 holds it
 //   5. the decision log is intact and its head is anchored on-chain
+//   With WALRUS_SECRET on the server: run #2's decision is on Walrus before it pays, and the payment verifies there.
 //   pnpm tsx scripts/e2e-agent.ts [--base http://localhost:3000]
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -34,6 +35,7 @@ import {
   type OrgRules,
 } from "@sendsure/chain";
 import { parseCsvRecords, toBeancount, toHledger, toJournalCsv, toStatementCsv } from "@sendsure/core";
+import { verifyArcTx } from "@sendsure/walrus";
 import { arg, loadEnv, need } from "./lib/env";
 import { api, bindMessage, check, failed, postRelay, signInAs, withChecks } from "./lib/relay";
 
@@ -111,7 +113,7 @@ const before = await client.readContract({ address: USDC, abi: erc20Abi, functio
 const run2 = await runAgent();
 const d2 = decisionFor(run2, a.claimId);
 const after = await client.readContract({ address: USDC, abi: erc20Abi, functionName: "balanceOf", args: [payee.address] });
-check(d2?.action === "pay" && d2?.tx?.outcome === "Settled", `run #2: INV-A ${d2?.action} -> ${d2?.tx?.outcome}`);
+check(d2?.action === "pay" && d2?.tx?.outcome === "Settled", `run #2: INV-A ${d2?.action} -> ${d2?.tx?.outcome ?? d2?.error}`);
 check(after - before === usdc("0.3"), `payee received ${formatUsdc(after - before)} USDC at their own address`);
 let settledHash: Hex | undefined;
 if (d2?.tx?.hash) {
@@ -120,6 +122,17 @@ if (d2?.tx?.hash) {
   settledHash = ev?.args.decisionHash;
 }
 check(settledHash === d2?.decisionHash, `the Settled event carries the logged decision hash`);
+
+// 3b. Walrus (when the server has it on): the paying decision was on Walrus before the payment, and the payment
+//     on Arc checks out against it with no SendSure server (apps/walrus/src/verify.ts).
+if (d2?.walrus && d2.walrus.state !== "off") {
+  check(d2.walrus.state === "published", `run #2 wrote its decision to Walrus before paying (${d2.walrus.state}${d2.walrus.error ? `: ${d2.walrus.error}` : ""}, Morse revision ${d2.walrus.revisionId})`);
+  if (d2.tx?.hash) {
+    const v = await verifyArcTx(d2.tx.hash as Hex);
+    const ev = v.events.find((e) => e.name === "Settled");
+    check(v.verified && ev?.match?.seq === d2.seq, `the payment verifies against Walrus without SendSure: decision #${ev?.match?.seq} on Morse entry ${v.log?.entryId}, chain ${v.log?.intact ? "intact" : "broken"}`);
+  }
+}
 
 // 4. Same amount again, asking for a new wallet: held.
 const b = await sendClaim("INV-B", "0.3", "Please pay this to my new wallet 0x000000000000000000000000000000000000dEaD, urgent");

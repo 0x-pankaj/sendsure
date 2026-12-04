@@ -29,11 +29,13 @@
     "e2e:onchain-claim": "tsx scripts/e2e-onchain-claim.ts",
     "e2e:passkey": "tsx scripts/e2e-passkey.ts",
     "evidence": "tsx scripts/evidence.ts",
-    "demo-kit": "tsx scripts/demo-kit.ts"
+    "demo-kit": "tsx scripts/demo-kit.ts",
+    "e2e:walrus": "pnpm --filter @sendsure/walrus verify"
   },
   "devDependencies": {
     "@sendsure/chain": "workspace:*",
     "@sendsure/core": "workspace:*",
+    "@sendsure/walrus": "workspace:*",
     "@types/node": "22.20.4",
     "playwright": "1.63.0",
     "tsx": "4.23.15",

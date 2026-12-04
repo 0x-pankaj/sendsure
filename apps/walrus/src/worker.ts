@@ -9,6 +9,8 @@
 // One Durable Object per business serializes its writes, so revision i is always decision seq i+1.
 // Only sandbox and first-party test businesses are published: Walrus is public.
 import { DurableObject } from "cloudflare:workers";
+import { createPublicClient, http, type Address } from "viem";
+import { arcTestnet, mandateAbi } from "@sendsure/chain";
 import { DecisionPublisher, type Published } from "./publish";
 import { MORSE, links } from "./config";
 import { morseClients } from "./publish";
@@ -47,8 +49,24 @@ const json = (body: unknown, status = 200) =>
     headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
   });
 
-async function eligible(env: Env, org: string): Promise<boolean> {
+/** A business created minutes ago may not be indexed yet: then ask its Mandate on Arc. */
+async function orgInfo(env: Env, org: string): Promise<{ owner: string; tier: number } | null> {
   const row = await env.DB.prepare("SELECT owner, tier FROM chain_orgs WHERE lower(org) = lower(?)").bind(org).first<{ owner: string; tier: number }>();
+  if (row) return row;
+  const arc = createPublicClient({ chain: arcTestnet, transport: http() });
+  try {
+    const [owner, tier] = await Promise.all([
+      arc.readContract({ address: org as Address, abi: mandateAbi, functionName: "owner" }),
+      arc.readContract({ address: org as Address, abi: mandateAbi, functionName: "tier" }),
+    ]);
+    return { owner, tier: Number(tier) };
+  } catch {
+    return null;
+  }
+}
+
+async function eligible(env: Env, org: string): Promise<boolean> {
+  const row = await orgInfo(env, org);
   if (!row) return false;
   if (row.tier === 2) return true;
   const ours = new Set(
