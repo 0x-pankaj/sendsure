@@ -1,0 +1,22 @@
+{
+  // sendsure-walrus: SendSure's decision log on Walrus (through Morse) and the verifier page.
+  //   build UI + deploy:  pnpm --filter @sendsure/walrus deploy
+  //   secrets (never in this file): AGENT_SUI_KEY (suiprivkey… of the agent's Sui key), WALRUS_SECRET
+  "name": "sendsure-walrus",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "triggers": { "crons": ["* * * * *"] },
+  // The SendSure testnet database: this Worker only reads decisions and orgs from it.
+  "d1_databases": [{ "binding": "DB", "database_name": "sendsure", "database_id": "4b2134c8-7d8c-4200-b611-8f521767ca3d" }],
+  "durable_objects": { "bindings": [{ "name": "ORG_PUBLISHER", "class_name": "OrgPublisher" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["OrgPublisher"] }],
+  "vars": {
+    // Pankaj's MetaMask (first-party), as on the SendSure Worker.
+    "FIRST_PARTY_ADDRESSES": "0xF84aFF295308E89af4f903d56ebcB2E5DE7aa194",
+    // 2026-12-04: the cron catches up decisions made from here on; earlier history is backfilled by hand.
+    "PUBLISH_SINCE": "1796342400"
+  }
+}

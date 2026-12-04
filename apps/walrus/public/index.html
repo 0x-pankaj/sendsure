@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SendSure on Walrus: check any payment our agent made</title>
+  <meta name="description" content="SendSure's AI agent writes every payment decision to Walrus through Morse before it pays in USDC on Arc. Check any payment in your browser, with no SendSure server." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦭</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/"><span class="dot"></span>SendSure <span class="x">×</span> Walrus</a>
+    <nav>
+      <a href="https://sendsure.0xpankaj.workers.dev" target="_blank" rel="noopener">SendSure app</a>
+      <a href="https://github.com/0x-pankaj/sendsure/tree/walrus/apps/walrus" target="_blank" rel="noopener">Code</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <p class="eyebrow">USDC on Arc · decisions on Walrus · through Morse</p>
+      <h1>Check any payment our AI agent made.<br /><span>You don't have to trust us.</span></h1>
+      <p class="lede">
+        SendSure's agent pays vendors in USDC on Arc. Before it pays, it writes its decision (the rule check, what
+        Claude flagged, the final call) to Walrus through Morse, and the payment on Arc carries that decision's hash.
+        This page fetches the record from Walrus and recomputes the hash <b>in your browser</b>. No SendSure server is
+        involved.
+      </p>
+      <form id="form" class="ask" autocomplete="off">
+        <input id="q" spellcheck="false" placeholder="Arc transaction hash (0x… 64) or business address (0x… 40)" />
+        <button id="go" type="submit">Check</button>
+      </form>
+      <div class="examples" id="examples"><span class="muted">Try:</span></div>
+    </section>
+
+    <section class="steps" id="steps">
+      <div class="step" data-step="arc-tx"><div class="n">1</div><div><h3>Arc</h3><p>The payment and the decision hash it carries</p><div class="s"></div></div></div>
+      <div class="step" data-step="sui"><div class="n">2</div><div><h3>Sui · Morse</h3><p>One entry per business, one revision per decision</p><div class="s"></div></div></div>
+      <div class="step" data-step="walrus"><div class="n">3</div><div><h3>Walrus</h3><p>Download every record and hash it here</p><div class="s"></div></div></div>
+      <div class="step" data-step="arc-events"><div class="n">4</div><div><h3>Match</h3><p>Each Arc event must carry a record's hash</p><div class="s"></div></div></div>
+    </section>
+
+    <section id="result"></section>
+
+    <section class="how">
+      <h2>Check it yourself, without this page</h2>
+      <p>The records are ordinary Morse entries. Anyone can read them with the <code>morse</code> CLI, no account or key needed:</p>
+      <pre id="cli"></pre>
+      <p>
+        A record's hash is <code>keccak256(abi.encode(prevHash, keccak256(record)))</code>, with <code>prevHash</code> inside the record
+        (<a href="https://github.com/0x-pankaj/sendsure/blob/walrus/apps/walrus/src/log.ts" target="_blank" rel="noopener">apps/walrus/src/log.ts</a>).
+        That is the <code>decisionHash</code> the agent passes to <code>Mandate.settle()</code> on Arc.
+      </p>
+      <div class="files">
+        <a href="https://github.com/0x-pankaj/sendsure/blob/walrus/apps/walrus/src/publish.ts" target="_blank" rel="noopener"><b>publish.ts</b><span>writes each decision to Walrus through Morse, with the agent's own PublisherCap</span></a>
+        <a href="https://github.com/0x-pankaj/sendsure/blob/walrus/apps/walrus/src/verify.ts" target="_blank" rel="noopener"><b>verify.ts</b><span>what this page runs: Sui, Walrus and Arc, nothing else</span></a>
+        <a href="https://github.com/0x-pankaj/sendsure/blob/walrus/apps/web/lib/agent.ts" target="_blank" rel="noopener"><b>agent.ts</b><span>no Walrus receipt, no payment</span></a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>SendSure: verified-payee payables on Arc. Testnet: Arc testnet, Sui testnet, Walrus testnet (records kept 53 epochs).</span>
+    <span id="pub"></span>
+  </footer>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

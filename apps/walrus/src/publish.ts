@@ -49,7 +49,8 @@ export class GapError extends Error {
 const sameOrg = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export function morseClients(fetchImpl: typeof fetch = fetch) {
+export function morseClients(fetchImpl: typeof fetch = (...a) => fetch(...a)) {
+  // Workers throw "Illegal invocation" if the global fetch is called detached from globalThis, so always wrap it.
   const client = new SuiGrpcClient({ network: MORSE.network, baseUrl: MORSE.suiRpcUrl });
   const reader = RpcPublicationReader.fromMorseConfig(morse, client);
   const blobs = HttpAggregatorReadAdapter.fromMorseConfig(morse, client, { fetch: fetchImpl } as never);
@@ -62,7 +63,7 @@ export class DecisionPublisher {
   private readonly writer: HttpPublisherWriteAdapter;
   private readonly entries = new Map<string, number>();
 
-  constructor(secretKey: string, fetchImpl: typeof fetch = fetch) {
+  constructor(secretKey: string, fetchImpl: typeof fetch = (...a) => fetch(...a)) {
     this.c = morseClients(fetchImpl);
     this.adapter = KeypairAdapter.fromSecretKey(secretKey, this.c.client);
     this.writer = HttpPublisherWriteAdapter.fromConfig({

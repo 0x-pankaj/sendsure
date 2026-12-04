@@ -4,7 +4,12 @@
   "type": "module",
   "description": "Walrus receipts: writes SendSure's hash-chained decision records to Walrus through Morse, and checks them against Arc.",
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:ui": "esbuild src/ui.ts --bundle --format=esm --platform=browser --target=es2022 --minify --sourcemap --outfile=public/app.js",
+    "deploy": "pnpm build:ui && wrangler deploy",
+    "verify": "tsx scripts/verify.ts",
+    "verify:org": "tsx scripts/verify-org.ts",
+    "backfill": "tsx scripts/backfill.ts"
   },
   "dependencies": {
     "@arcadiasystems/morse-sdk": "0.12.0",
@@ -17,7 +22,9 @@
   "devDependencies": {
     "@types/node": "22.20.4",
     "tsx": "4.23.15",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "esbuild": "0.28.2",
+    "wrangler": "4.143.0"
   },
   "exports": {
     ".": "./src/index.ts"
