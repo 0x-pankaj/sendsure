@@ -12,6 +12,8 @@ const short = (s: string, n = 6) => (s.length > 2 * n + 2 ? `${s.slice(0, n + 2)
 const usdc = (raw: string | null) => (raw ? `${(Number(raw) / 1e6).toLocaleString(undefined, { maximumFractionDigits: 6 })} USDC` : "");
 const NAMES: Record<string, string> = { "0x40f9be667b39229be3e0f251135b7c57896fafed": "Northwind Studio (has Claude's notes)" };
 const FRESH_TX = "0xbad8b8b721ede711204b1c304cf1aea695fab43b9887826452712e1ca25dad4a";
+/** Sealed-mode test business from the Dec 4 run of e2e:agent with SEALED=1 (one auditor). */
+const SEALED_ORG = "0x1e06090b67C51C51E6A8E498300F4FC9fE80d498";
 
 function ago(ms: number) {
   const s = Math.round(Math.abs(ms) / 1000);
@@ -283,6 +285,7 @@ async function init() {
     ex.appendChild(b);
   };
   add("A 0.3 USDC payment from Dec 4", FRESH_TX);
+  add("A sealed business (private records)", SEALED_ORG);
   const q = new URLSearchParams(location.search).get("q");
   if (q) {
     $<HTMLInputElement>("#q").value = q;

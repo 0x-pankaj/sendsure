@@ -1,3 +1,7 @@
+// SUPERSEDED by src/sealed.ts (recipient files). Kept as the record of the Dec 4 spike: it proved Seal encryption
+// works for our records (and inside a Worker), but it gives the auditor a PublisherCap, which on Morse can also
+// append to and delete other writers' entries (scripts/cap-scope-demo.ts). Don't use this design.
+//
 // Spike: a decision record that only an auditor can read, with Seal through Morse.
 //   - a private publication ("sendsure-private"), separate from the public log
 //   - the record is Seal-encrypted under the publication's publisher policy: any live PublisherCap holder can

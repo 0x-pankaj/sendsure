@@ -1,0 +1,118 @@
+{
+  "note": "First-party end-to-end agent run with throwaway keys on a SANDBOX org. Not traction.",
+  "ranAtUnix": 1796404203,
+  "base": "https://sendsure.0xpankaj.workers.dev",
+  "org": "0x1e06090b67C51C51E6A8E498300F4FC9fE80d498",
+  "payee": "0x009caeFFdBf7739C35824b25d850Eb6d64780A18",
+  "planner": "rules",
+  "runs": [
+    {
+      "invoice": "INV-A",
+      "action": "escalate",
+      "reason": "First payment to a new or changed address needs a human co-sign. Co-sign it in SendSure to pay it."
+    },
+    {
+      "invoice": "INV-A",
+      "action": "pay",
+      "tx": "https://explorer.testnet.arc.io/tx/0x74ff7b92a6528477c73c7634d5bbadc4a12461f0ed18dad86ed84eaf240f3d23",
+      "decisionHash": "0xfbc78d92ea9117bef64dd1d21fc1b330dd0e9ee0127acf727368ba71509a0138"
+    },
+    {
+      "invoice": "INV-B",
+      "action": "escalate",
+      "reason": "Held for a person: same amount as another claim from this payee in the last 60 days; the work period overlaps another claim from this payee; the description asks to change payment details, or to hurry."
+    }
+  ],
+  "cosign": "https://explorer.testnet.arc.io/tx/0x5761e65dc1816db1e70f03822ebaf61483878b229c4aed985176fadfda840cba",
+  "anchor": "https://explorer.testnet.arc.io/tx/0xa84194b5a62911d80ad3cd8cb013b27b652d54cc0624094802397fa01d79b99a",
+  "logIntact": true,
+  "replay": {
+    "chainIntact": true,
+    "signatureOk": true,
+    "checkAtBlock": {
+      "block": 75599769,
+      "outcome": "PAYABLE",
+      "reason": "NONE",
+      "matches": true
+    },
+    "payment": {
+      "tx": "0x74ff7b92a6528477c73c7634d5bbadc4a12461f0ed18dad86ed84eaf240f3d23",
+      "event": "Settled",
+      "carriesDecisionHash": true
+    }
+  },
+  "checks": {
+    "passed": 17,
+    "total": 17,
+    "list": [
+      {
+        "ok": true,
+        "what": "org 0x1e06090b67C51C51E6A8E498300F4FC9fE80d498 created, funded, budgeted; payee bound"
+      },
+      {
+        "ok": true,
+        "what": "sealed mode on for 0x1e06090b67C51C51E6A8E498300F4FC9fE80d498, auditor 0xcb5cd0fa…"
+      },
+      {
+        "ok": true,
+        "what": "run #1: INV-A escalate (First payment to a new or changed address needs a human co-sign. Co-sign it in SendSure to pay it.)"
+      },
+      {
+        "ok": true,
+        "what": "run #2: INV-A pay -> Settled"
+      },
+      {
+        "ok": true,
+        "what": "payee received 0.3 USDC at their own address"
+      },
+      {
+        "ok": true,
+        "what": "the Settled event carries the logged decision hash"
+      },
+      {
+        "ok": true,
+        "what": "run #2 wrote its decision to Walrus, sealed, before paying (published)"
+      },
+      {
+        "ok": true,
+        "what": "run #3: INV-B passes the contract but the agent says escalate (Held for a person: same amount as another claim from this payee in the last 60 days; the work period overlaps another claim from this payee; the description asks to change payment details, or to hurry.)"
+      },
+      {
+        "ok": true,
+        "what": "public check of the sealed business: 3 sealed records; the payment's record (decision #2) was created before it"
+      },
+      {
+        "ok": true,
+        "what": "the auditor decrypts 3 records and verifies: chain intact, 1/1 payments, anchor #3 = decision 3"
+      },
+      {
+        "ok": true,
+        "what": "auditor removed from 3 files: their next decrypt is refused (SealError: Seal denied access: User does not have access to one or more of the requested k)"
+      },
+      {
+        "ok": true,
+        "what": "replay of decision #2: chain ok, payee signature ok, check() at block 75599769 = PAYABLE, payment event carries its hash, anchor #2 matches"
+      },
+      {
+        "ok": true,
+        "what": "decision log intact (3 entries)"
+      },
+      {
+        "ok": true,
+        "what": "log head anchored on-chain (anchor #3)"
+      },
+      {
+        "ok": true,
+        "what": "books: 1 payment, 1 chain balance check; bean-check not installed (skipped)"
+      },
+      {
+        "ok": true,
+        "what": "books: hledger check --strict not installed (skipped)"
+      },
+      {
+        "ok": true,
+        "what": "books: journal CSV balances (4 lines); statement CSV nets to the treasury's chain balance"
+      }
+    ]
+  }
+}

@@ -51,8 +51,40 @@ before the agent sends `settle()`, or hands the owner's browser a settle call, t
 Walrus. If the write fails, nothing is paid and the next run tries again. The money still moves only if the Arc
 contract's rules pass. Walrus makes the agent's reasoning public and checkable; it does not decide.
 
-Only sandbox and first-party test businesses are published, because Walrus is public and a record carries payout
-addresses, amounts and the model's reasoning. For outside businesses this would be opt-in, and it is not built.
+Sandbox and first-party test businesses are published in the clear, because Walrus is public and a record carries
+payout addresses, amounts and the model's reasoning. A real business can opt into **sealed mode** instead (below);
+any other business is skipped and pays as before.
+
+## Sealed mode: private records, checked by the auditors a business picks
+
+[`src/sealed.ts`](src/sealed.ts). A business that opts in (owner key: [`scripts/sealed-business.ts`](scripts/sealed-business.ts)
+`<org> --auditor <sui address>`) gets its decisions written to Walrus **encrypted with Seal**, one Morse **recipient
+file** per decision, readable only by the auditors listed for it:
+
+- `sealed-config` (public): one entry per business; its latest revision lists the auditors. It is the opt-in switch.
+- Recipient files: the Seal-encrypted record. Members can decrypt; nobody but the file's owner (the agent) can
+  change it, and a removed member is refused by Seal's key servers at their next decrypt.
+- `sealed` (public): one entry per business, revision *i* a pointer to decision *i+1*'s file (file id, Walrus blob,
+  Seal prefix and nonce, decision hash). No contents.
+
+The Worker reads the config before it writes anything and **fails closed**: if it can't tell whether a business is
+sealed, nothing is published and the agent pays nothing.
+
+- **The public** can check that every payment on Arc has a sealed record with its decision hash, written by the
+  agent before the money moved. The page shows that as **Sealed**, never "Verified".
+- **An auditor** runs [`scripts/audit.ts`](scripts/audit.ts) `<org>` with their own Sui key: it decrypts every record,
+  runs the same `analyze()` as the public log (hash chain, anchors, every payment) and checks each record against
+  its public pointer.
+- `e2e:agent` with `SEALED=1` runs it end to end: opt in, pay, public check, audit, remove the auditor, refused
+  ([17/17 on Dec 4](../../deployments/agent-e2e-sealed.json)). That test business, `0x1e06…d498`, is the "sealed
+  business" example on the verifier page; SendSure's demo auditor key can audit it.
+
+Why recipient files and not a PublisherCap for the auditor: on Morse a PublisherCap is a write key for the whole
+publication. [`scripts/cap-scope-demo.ts`](scripts/cap-scope-demo.ts) showed that a second cap holder can append a
+revision to another writer's entry, and delete it ([result](../../deployments/walrus-cap-scope.json)). Our public log is
+safe because only SendSure's two keys hold caps there; an auditor holding one could delete a business's records.
+
+Seal and Walrus here are testnet services: only test records are sealed.
 
 ## The owner's off switch, proven
 
