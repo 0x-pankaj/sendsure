@@ -1,9 +1,9 @@
 {
   "note": "First-party end-to-end agent run with throwaway keys on a SANDBOX org. Not traction.",
-  "ranAtUnix": 1796373430,
+  "ranAtUnix": 1796376550,
   "base": "https://sendsure.0xpankaj.workers.dev",
-  "org": "0x8260548C883858BDFF7f2f812a90D07cb39f07FB",
-  "payee": "0x63bDF800839A7941321960CBdDCA04c84e9d6D46",
+  "org": "0x7b2e33Eecca377E9A379Ab1EB241aB504247E250",
+  "payee": "0xe8991EDc937A74E4e2EA012d503f4AF8190B23fe",
   "planner": "rules",
   "runs": [
     {
@@ -14,8 +14,8 @@
     {
       "invoice": "INV-A",
       "action": "pay",
-      "tx": "https://explorer.testnet.arc.io/tx/0xbad8b8b721ede711204b1c304cf1aea695fab43b9887826452712e1ca25dad4a",
-      "decisionHash": "0x52e91cb9636975f930bc45580354410b4487ce07cf2a4ba52fbd78a47a7d6acd"
+      "tx": "https://explorer.testnet.arc.io/tx/0x8af41f180914f25f4f10a338467e0642ad1b03f20612d2c315edf9c2d20d3058",
+      "decisionHash": "0xdbd6037744f5d37824a00cc3c317dec59230b060eef9b88d56f66e4a49ed1de6"
     },
     {
       "invoice": "INV-B",
@@ -23,31 +23,31 @@
       "reason": "Held for a person: same amount as another claim from this payee in the last 60 days; the work period overlaps another claim from this payee; the description asks to change payment details, or to hurry."
     }
   ],
-  "cosign": "https://explorer.testnet.arc.io/tx/0x9a6bb64c3b3f163e46e53ff0e0316fe21da6fa9832bc9c255d49ba1122616851",
-  "anchor": "https://explorer.testnet.arc.io/tx/0x36fa6121f3b6a198b8393a8e2eae87807ce0b4201d12d7f3ab743be29d857701",
+  "cosign": "https://explorer.testnet.arc.io/tx/0x331b53dcd0e75781284b039870adef5ef2a0230dbcec3f6ac9bf7db5d887c75d",
+  "anchor": "https://explorer.testnet.arc.io/tx/0xc330a06ddfb87dc909b2383b2da990225e690868a28d0a5a2b51ab4718eab22f",
   "logIntact": true,
   "replay": {
     "chainIntact": true,
     "signatureOk": true,
     "checkAtBlock": {
-      "block": 75539847,
+      "block": 75545749,
       "outcome": "PAYABLE",
       "reason": "NONE",
       "matches": true
     },
     "payment": {
-      "tx": "0xbad8b8b721ede711204b1c304cf1aea695fab43b9887826452712e1ca25dad4a",
+      "tx": "0x8af41f180914f25f4f10a338467e0642ad1b03f20612d2c315edf9c2d20d3058",
       "event": "Settled",
       "carriesDecisionHash": true
     }
   },
   "checks": {
-    "passed": 14,
-    "total": 14,
+    "passed": 15,
+    "total": 15,
     "list": [
       {
         "ok": true,
-        "what": "org 0x8260548C883858BDFF7f2f812a90D07cb39f07FB created, funded, budgeted; payee bound"
+        "what": "org 0x7b2e33Eecca377E9A379Ab1EB241aB504247E250 created, funded, budgeted; payee bound"
       },
       {
         "ok": true,
@@ -71,7 +71,7 @@
       },
       {
         "ok": true,
-        "what": "the payment verifies against Walrus without SendSure: decision #2 on Morse entry 4, chain intact"
+        "what": "the payment verifies against Walrus without SendSure: decision #2 on Morse entry 6, chain intact"
       },
       {
         "ok": true,
@@ -79,7 +79,11 @@
       },
       {
         "ok": true,
-        "what": "replay of decision #2: chain ok, payee signature ok, check() at block 75539847 = PAYABLE, payment event carries its hash, anchor #2 matches"
+        "what": "the whole business verifies on Walrus: 3 decisions, 1/1 payments, anchor #3 = decision 3"
+      },
+      {
+        "ok": true,
+        "what": "replay of decision #2: chain ok, payee signature ok, check() at block 75545749 = PAYABLE, payment event carries its hash, anchor #2 matches"
       },
       {
         "ok": true,
