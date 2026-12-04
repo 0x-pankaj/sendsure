@@ -4,6 +4,7 @@ import type { Hex } from "viem";
 import { MORSE, links } from "./config";
 import { analyze, type ArcEvent, type RevisionCheck } from "./analyze";
 import { listBusinesses, verifyArcTx, verifyOrg, type OrgCheck, type Progress } from "./verify";
+import { checkSealedPublic, readPointers, type SealedCheck } from "./sealed";
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -164,6 +165,41 @@ function render(log: OrgCheck, opts: { hitTx?: string } = {}) {
   document.querySelectorAll<HTMLButtonElement>("button.tamper").forEach((b) => (b.onclick = () => tamper(Number(b.dataset.rev))));
 }
 
+function renderSealed(s: SealedCheck, hitTx?: string) {
+  const paid = s.payments.filter((p) => p.event.name === "Settled");
+  const withRecord = paid.filter((p) => p.pointer && p.before !== false).length;
+  $("#result").innerHTML = `
+    <div class="verdict ${s.sealedOk ? "sealed" : "bad"}"><div class="big">${s.sealedOk ? "🔒" : "✗"}</div><div>
+      <h2>${s.sealedOk ? `Sealed: every payment of this business has an encrypted record on Walrus, written by the agent before the money moved` : "Sealed records incomplete"}</h2>
+      <p>This business keeps its decisions private. The public can check what is below; only the auditors it chose can decrypt the records and check the hash chain and every hash (one command, shown under the cards).</p></div></div>
+    ${s.problems.length ? `<ul class="problems">${s.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
+    <div class="summary">
+      <div class="kv"><div class="k">Business</div><div class="v"><a href="https://explorer.testnet.arc.io/address/${esc(s.org)}" target="_blank" rel="noopener">${esc(short(s.org))}</a></div></div>
+      <div class="kv"><div class="k">Sealed records</div><div class="v">${s.pointers.length}</div></div>
+      <div class="kv"><div class="k">Auditors</div><div class="v">${s.config ? s.config.auditors.length : "—"}</div></div>
+      <div class="kv"><div class="k">Payments with a record</div><div class="v">${withRecord} of ${paid.length}</div></div>
+      <div class="kv"><div class="k">Contents</div><div class="v">auditors only</div></div>
+    </div>
+    <div class="timeline">${[...s.pointers]
+      .map((p, i) => ({ p, i }))
+      .reverse()
+      .map(({ p, i }) => {
+        const f = s.files[i];
+        const evs = s.payments.filter((x) => x.pointer?.seq === p.seq);
+        const hit = hitTx && evs.some((x) => x.event.tx.toLowerCase() === hitTx.toLowerCase());
+        return `<article class="card${hit ? " hit" : ""}">
+          <div class="head"><span class="seq">#${p.seq}</span><span class="badge sealed">sealed</span>${evs.filter((x) => x.event.name === "Settled").map((x) => `<span class="badge paid">paid ${esc(usdc(x.event.amount))}</span>`).join("")}<span class="muted">${f ? `${f.members.length} member(s) can decrypt` : "file missing"}</span></div>
+          <div class="rows">
+            <div class="k">On Arc</div><div class="v">${evs.length ? evs.map((x) => `<div><b>${esc(x.event.name)}</b> ${esc(usdc(x.event.amount))} · <a href="${esc(x.event.url)}" target="_blank" rel="noopener">tx ${esc(short(x.event.tx))}</a>${x.before && f && x.event.timeMs ? ` <span class="ok">· sealed record created ${ago(x.event.timeMs - f.createdAtMs)} before</span>` : ""}</div>`).join("") : `<span class="muted">nothing sent on Arc for this decision</span>`}</div>
+            <div class="k">Decision hash</div><div class="v">${esc(p.decisionHash)}${evs.length ? ` <span class="ok">✓ same hash on Arc</span>` : ""}</div>
+            <div class="k">Encrypted file</div><div class="v"><a href="${esc(links.suiObject(p.fileId))}" target="_blank" rel="noopener">${esc(short(p.fileId))}</a> · owner ${esc(f && f.owner === MORSE.agentAddress ? "the agent" : short(f?.owner ?? "?"))} · ${p.size} bytes of JSON${f ? ` · created ${new Date(f.createdAtMs).toISOString().replace("T", " ").slice(0, 19)} UTC` : ""}</div>
+            <div class="k">Walrus blob</div><div class="v"><a href="${esc(links.walrusBlob(p.blobId))}" target="_blank" rel="noopener">${esc(p.blobId)}</a> <span class="muted">(Seal ciphertext)</span></div>
+          </div></article>`;
+      })
+      .join("")}</div>
+    <div class="howaudit"><b>An auditor checks it:</b> <code>AUDITOR_SUI_KEY_FILE=… pnpm --filter @sendsure/walrus audit ${esc(s.org)}</code> decrypts every record with their own Sui key (Seal refuses anyone not on the file), recomputes the hash chain and matches it against Arc.</div>`;
+}
+
 /** The demo: change one byte of a record in this browser only, and run the same analysis again. */
 function tamper(revisionId: number) {
   if (!original) return;
@@ -191,12 +227,24 @@ async function check(q: string) {
   try {
     if (/^0x[0-9a-fA-F]{64}$/.test(q)) {
       const r = await verifyArcTx(q as Hex, { onProgress: progress });
-      finishSteps();
       if (!r.log || !r.org) throw new Error("This transaction has no SendSure (Mandate) events.");
+      if (r.log.entryId === null && (await readPointers(r.org)).pointers.length) {
+        const s = await checkSealedPublic(r.org, { onProgress: progress });
+        finishSteps();
+        renderSealed(s, q);
+        return;
+      }
+      finishSteps();
       render(r.log, { hitTx: q });
       document.querySelector(".card.hit")?.scrollIntoView({ behavior: "smooth", block: "start" });
     } else if (/^0x[0-9a-fA-F]{40}$/.test(q)) {
       $(`.step[data-step="arc-tx"]`).classList.add("skip");
+      if ((await readPointers(q)).pointers.length) {
+        const s = await checkSealedPublic(q, { onProgress: progress });
+        finishSteps();
+        renderSealed(s);
+        return;
+      }
       const log = await verifyOrg(q, { onProgress: progress });
       finishSteps();
       if (log.entryId === null) throw new Error("This business has not published decisions to Morse.");

@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      '@mysten/sui':
+        specifier: 2.39.1
+        version: 2.39.1(typescript@5.9.3)
       '@sendsure/chain':
         specifier: workspace:*
         version: link:packages/chain

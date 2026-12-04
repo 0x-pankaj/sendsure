@@ -37,6 +37,12 @@ const setAutopilot = (token: string, enabled: boolean) => api(base, "/api/org/au
 async function nextRun(known: number, what: string, minutes = 5): Promise<{ run: Run; decisions: Decision[] } | null> {
   for (let i = 0; i < minutes * 6; i++) {
     const l = await log();
+    // A transient error answer (no runs) is printed and retried, not treated as "no run yet".
+    if (!Array.isArray(l?.runs)) {
+      console.log(`(runs list answered without runs: ${JSON.stringify(l).slice(0, 160)})`);
+      await sleep(10_000);
+      continue;
+    }
     // A run appears when it starts and gets its summary when it finishes.
     if (l.runs.length > known && l.runs[0]!.summary) return { run: l.runs[0]!, decisions: l.decisions.filter((d) => d.run_id === l.runs[0]!.run_id) };
     await sleep(10_000);

@@ -112,3 +112,7 @@ footer { max-width: 1080px; margin: 0 auto; padding: 24px; color: var(--muted); 
 .card.broken { border-color: #f3b4ad; box-shadow: 0 0 0 4px var(--stop-bg), var(--shadow); }
 .tamper { margin-left: auto; font: 600 12px var(--font); color: var(--muted); background: #fff; border: 1px dashed var(--line); border-radius: 999px; padding: 4px 10px; cursor: pointer; }
 .tamper:hover { color: var(--stop); border-color: var(--stop); }
+
+.verdict.sealed { background: var(--walrus-soft); color: var(--walrus); }
+.badge.sealed { background: var(--walrus-soft); color: var(--walrus); }
+.howaudit { margin-top: 16px; padding: 14px 18px; border-radius: 12px; background: var(--soft); border: 1px solid var(--line); font-size: 14px; color: var(--ink-2); }

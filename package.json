@@ -33,6 +33,7 @@
     "e2e:walrus": "pnpm --filter @sendsure/walrus verify"
   },
   "devDependencies": {
+    "@mysten/sui": "2.39.1",
     "@sendsure/chain": "workspace:*",
     "@sendsure/core": "workspace:*",
     "@sendsure/walrus": "workspace:*",

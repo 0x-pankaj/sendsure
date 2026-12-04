@@ -3,8 +3,9 @@
 // one to Walrus through Morse. Anyone can then check the payment on Arc against that record without us:
 // https://sendsure-walrus.0xpankaj.workers.dev
 //
-// Off unless WALRUS_SECRET is set (local dev, tests, mainnet). Only sandbox and first-party businesses are
-// published; the Worker answers `skipped` for the rest, and those pay as before.
+// Off unless WALRUS_SECRET is set (local dev, tests, mainnet). Sandbox and first-party businesses are published in
+// the clear; a business in sealed mode (opt-in) gets encrypted records only its auditors can read; the Worker
+// answers `skipped` for the rest, and those pay as before.
 import type { Address } from "viem";
 
 export const WALRUS_URL = process.env.WALRUS_URL ?? "https://sendsure-walrus.0xpankaj.workers.dev";
@@ -13,7 +14,7 @@ export const walrusCheckUrl = (q: string) => `${WALRUS_URL}/?q=${q}`;
 export type WalrusReceipt =
   | { state: "off" }
   | { state: "skipped"; reason: string }
-  | { state: "published"; seq: number; entryId: number | null; revisionId: number; blobId: string | null; checkUrl: string }
+  | { state: "published"; seq: number; entryId: number | null; revisionId: number; blobId: string | null; checkUrl: string; sealed?: boolean }
   | { state: "error"; error: string };
 
 interface Fetcher {
@@ -34,6 +35,8 @@ async function walrusBinding(): Promise<Fetcher | null> {
 interface PublishResponse {
   had?: number;
   published?: { seq: number; entryId: number; revisionId: number; blobId: string }[];
+  /** Sealed mode (the business opted in): records are encrypted for its auditors. */
+  sealed?: boolean;
   skipped?: string;
   error?: string;
 }
@@ -55,8 +58,9 @@ export async function publishDecisions(org: Address, seq: number): Promise<Walru
     if (body.skipped) return { state: "skipped", reason: body.skipped };
     if (!res.ok || body.error) return { state: "error", error: String(body.error ?? `HTTP ${res.status}`).slice(0, 200) };
     const mine = body.published?.find((p) => p.seq === seq);
-    if (mine) return { state: "published", seq, entryId: mine.entryId, revisionId: mine.revisionId, blobId: mine.blobId || null, checkUrl: walrusCheckUrl(org) };
-    if ((body.had ?? 0) >= seq) return { state: "published", seq, entryId: null, revisionId: seq - 1, blobId: null, checkUrl: walrusCheckUrl(org) };
+    const sealed = body.sealed === true;
+    if (mine) return { state: "published", seq, entryId: mine.entryId, revisionId: mine.revisionId, blobId: mine.blobId || null, checkUrl: walrusCheckUrl(org), sealed };
+    if ((body.had ?? 0) >= seq) return { state: "published", seq, entryId: null, revisionId: seq - 1, blobId: null, checkUrl: walrusCheckUrl(org), sealed };
     const reached = Math.max(body.had ?? 0, ...(body.published ?? []).map((p) => p.seq));
     return { state: "error", error: `earlier decisions are still being written to Walrus (${reached} of ${seq})` };
   } catch (err) {

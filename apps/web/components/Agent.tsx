@@ -16,7 +16,7 @@ interface RunDecision {
   reason: string;
   decisionHash: Hex;
   tx?: { hash: Hex; outcome: string } | null;
-  walrus?: { state: string; entryId?: number | null; revisionId?: number; checkUrl?: string };
+  walrus?: { state: string; entryId?: number | null; revisionId?: number; checkUrl?: string; sealed?: boolean };
   error?: string;
 }
 
@@ -204,8 +204,8 @@ export function AgentPanel(props: { org: Address; signer: Signer; payeeName: (re
                           )}
                           {d.walrus?.state === "published" && d.walrus.checkUrl && (
                             <div className="hint">
-                              Decision record written to Walrus before paying (Morse
-                              {d.walrus.entryId != null ? ` entry ${d.walrus.entryId},` : ""} revision {d.walrus.revisionId}):{" "}
+                              {d.walrus.sealed ? "Sealed decision record (only your auditors can read it)" : "Decision record"} written to Walrus
+                              before paying (decision {(d.walrus.revisionId ?? 0) + 1}):{" "}
                               <a href={d.walrus.checkUrl} target="_blank" rel="noopener">
                                 check it
                               </a>

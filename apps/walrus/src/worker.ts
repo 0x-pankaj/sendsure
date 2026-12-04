@@ -14,6 +14,7 @@ import { DurableObject } from "cloudflare:workers";
 import { createPublicClient, http, type Address } from "viem";
 import { arcTestnet, mandateAbi } from "@sendsure/chain";
 import { DecisionPublisher, type Published } from "./publish";
+import { SEALED, SealedPublisher, readPointers, readSealedConfig } from "./sealed";
 import { MORSE, links } from "./config";
 import { morseClients } from "./publish";
 
@@ -81,16 +82,21 @@ export class OrgPublisher extends DurableObject<Env> {
   private queue: Promise<unknown> = Promise.resolve();
 
   /** Publishes this business's decisions up to `seq` (or all of them). Calls are run one at a time. */
-  publishThrough(org: string, seq: number | null): Promise<{ had: number; published: Published[] }> {
+  publishThrough(org: string, seq: number | null): Promise<{ had: number; published: Published[]; sealed?: boolean; skipped?: string }> {
     const run = this.queue.then(() => this.run(org, seq));
     this.queue = run.catch(() => undefined);
     return run;
   }
 
   private async run(org: string, seq: number | null) {
-    const publisher = new DecisionPublisher(this.env.AGENT_SUI_KEY);
-    const entry = await publisher.entryFor(org);
-    const had = entry?.revisions.length ?? 0;
+    // Sealed mode first: a business that opted in must never be published in the clear, so a failure to read
+    // its config throws here (nothing is published, and the agent pays nothing).
+    const cfg = await readSealedConfig(org);
+    if (!cfg && !(await eligible(this.env, org)))
+      return { had: 0, published: [], skipped: "not a sandbox or first-party business, and not in sealed mode: its decisions stay off Walrus" };
+    const sealedPublisher = cfg ? new SealedPublisher(this.env.AGENT_SUI_KEY) : null;
+    const publicPublisher = cfg ? null : new DecisionPublisher(this.env.AGENT_SUI_KEY);
+    const had = cfg ? (await readPointers(org)).pointers.length : ((await publicPublisher!.entryFor(org))?.revisions.length ?? 0);
     const rows = (
       await this.env.DB.prepare(
         "SELECT seq, record, hash FROM decisions WHERE org = ? AND seq > ? AND (? IS NULL OR seq <= ?) ORDER BY seq LIMIT 4",
@@ -99,8 +105,11 @@ export class OrgPublisher extends DurableObject<Env> {
         .all<{ seq: number; record: string; hash: `0x${string}` }>()
     ).results;
     const published: Published[] = [];
-    for (const r of rows) published.push(await publisher.publish({ org, seq: r.seq, record: r.record, hash: r.hash }));
-    return { had, published };
+    for (const r of rows) {
+      const d = { org, seq: r.seq, record: r.record, hash: r.hash };
+      published.push(sealedPublisher ? await sealedPublisher.publish(d, cfg!) : await publicPublisher!.publish(d));
+    }
+    return { had, published, sealed: !!cfg };
   }
 }
 
@@ -126,7 +135,6 @@ export default {
         if (!env.WALRUS_SECRET || req.headers.get("x-walrus-secret") !== env.WALRUS_SECRET) return json({ error: "not allowed" }, 403);
         const body = (await req.json()) as { org?: string; seq?: number };
         if (!body.org || !/^0x[0-9a-fA-F]{40}$/.test(body.org)) return json({ error: "org required" }, 400);
-        if (!(await eligible(env, body.org))) return json({ skipped: "not a sandbox or first-party business: its decisions stay off public Walrus" });
         return json(await stub(env, body.org).publishThrough(body.org, body.seq ?? null));
       }
       if (url.pathname === "/api/receipt") {
@@ -148,12 +156,21 @@ export default {
       await env.DB.prepare("SELECT org, MAX(seq) AS seq FROM decisions WHERE created_at > ? GROUP BY org").bind(since).all<{ org: string; seq: number }>()
     ).results;
     if (!latest.length) return;
-    const onMorse = new Map<string, number>();
-    for await (const e of morseClients().reader.scanEntries(MORSE.publicationId, MORSE.collection)) onMorse.set(e.name.toLowerCase(), e.revisions.length);
+    const c = morseClients();
+    const scan = async (collection: string) => {
+      const m = new Map<string, number>();
+      const pub = await c.reader.getPublication(MORSE.publicationId);
+      if (!pub.collections.some((x) => x.name === collection)) return m;
+      for await (const e of c.reader.scanEntries(MORSE.publicationId, collection)) m.set(e.name.toLowerCase(), e.revisions.length);
+      return m;
+    };
+    const [onMorse, sealedOrgs, pointers] = [await scan(MORSE.collection), await scan(SEALED.config), await scan(SEALED.index)];
     let started = 0;
     for (const { org, seq } of latest) {
-      if ((onMorse.get(org.toLowerCase()) ?? 0) >= seq || started >= 3) continue;
-      if (!(await eligible(env, org))) continue;
+      const key = org.toLowerCase();
+      const have = sealedOrgs.has(key) ? (pointers.get(key) ?? 0) : (onMorse.get(key) ?? 0);
+      if (have >= seq || started >= 3) continue;
+      if (!sealedOrgs.has(key) && !(await eligible(env, org))) continue;
       started++;
       ctx.waitUntil(stub(env, org).publishThrough(org, seq).catch((err: unknown) => console.log("walrus catch-up", org, String(err))));
     }

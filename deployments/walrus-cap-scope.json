@@ -1,0 +1,23 @@
+{
+  "ranAt": "2026-12-04T16:55:11.519Z",
+  "A adds entry": {
+    "entry": 1,
+    "tx": "https://suiscan.xyz/testnet/tx/FVprt3K9DfqhW1EcPjxgLVEccYbeNBwrLhxAKgSqoDeu"
+  },
+  "B appends to A's": "ALLOWED (https://suiscan.xyz/testnet/tx/5svg4QnJkFCXa1Q8HWzpCdu9fVegt2uMVDPs4sZ1djUz)",
+  "A's entry now": {
+    "revisions": [
+      {
+        "id": 0,
+        "author": "A"
+      },
+      {
+        "id": 1,
+        "author": "B"
+      }
+    ]
+  },
+  "B deletes A's": "ALLOWED (https://suiscan.xyz/testnet/tx/8B2DjHKjwJfaTQisjQjacqCZq1FgJkg1YxTCTMQ6H47j)",
+  "A's entry after": "deleted",
+  "caps": "both revoked"
+}

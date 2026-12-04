@@ -226,9 +226,8 @@ async function blockEvents(org: string, revisions: RevisionCheck[], arc: ReturnT
   return out;
 }
 
-/** A whole business: its chain on Walrus against everything Arc has for it. */
-export async function verifyOrg(org: string, opts: { arcRpcUrl?: string; onProgress?: Progress } = {}): Promise<OrgCheck> {
-  const log = await loadOrgLog(org, morseClients(), opts.onProgress);
+/** Everything Arc has for a business: its Mandate events and the log head last anchored on it. */
+export async function readArcEvidence(org: string, revisions: RevisionCheck[], opts: { arcRpcUrl?: string; onProgress?: Progress } = {}) {
   const arc = arcClient(opts.arcRpcUrl);
   opts.onProgress?.("arc-events", "Reading every SendSure event of this business on Arc");
   let fromExplorer: ArcEvent[] | null = null;
@@ -238,7 +237,7 @@ export async function verifyOrg(org: string, opts: { arcRpcUrl?: string; onProgr
     fromExplorer = null;
   }
   const lastIndexed = fromExplorer?.length ? fromExplorer.reduce((m, e) => (BigInt(e.block) > m ? BigInt(e.block) : m), 0n) : null;
-  const fromRpc = await blockEvents(org, log.revisions, arc, lastIndexed, fromExplorer !== null);
+  const fromRpc = await blockEvents(org, revisions, arc, lastIndexed, fromExplorer !== null);
   const seen = new Set<string>();
   const events = [...(fromExplorer ?? []), ...fromRpc].filter((e) => {
     const k = `${e.tx.toLowerCase()}:${e.name}:${e.hash.toLowerCase()}`;
@@ -256,6 +255,13 @@ export async function verifyOrg(org: string, opts: { arcRpcUrl?: string; onProgr
     arc.readContract({ address: org as Address, abi: mandateAbi, functionName: "anchorHead" }).catch(() => null),
   ]);
   const onchainAnchor = head ? { seq: Number(seq), head } : null;
+  return { events, eventsFrom, onchainAnchor };
+}
+
+/** A whole business: its chain on Walrus against everything Arc has for it. */
+export async function verifyOrg(org: string, opts: { arcRpcUrl?: string; onProgress?: Progress } = {}): Promise<OrgCheck> {
+  const log = await loadOrgLog(org, morseClients(), opts.onProgress);
+  const { events, eventsFrom, onchainAnchor } = await readArcEvidence(org, log.revisions, opts);
   const a = analyze(org, log.revisions, events, onchainAnchor);
   opts.onProgress?.("arc-events", `${a.paymentsVerified} of ${a.payments} payment(s) carry the hash of a decision on Walrus${a.anchor ? `; anchor #${a.anchor.number} ${a.anchor.onWalrus ? `= decision ${a.anchor.decision}` : "is not on Walrus"}` : ""}`);
   return { org, entryId: log.entryId, eventsFrom, events, onchainAnchor, ...a };

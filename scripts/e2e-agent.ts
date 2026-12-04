@@ -6,6 +6,8 @@
 //   4. the payee claims 0.3 USDC again for INV-B asking to "pay my new wallet, urgent": run #3 holds it
 //   5. the decision log is intact and its head is anchored on-chain
 //   With WALRUS_SECRET on the server: run #2's decision is on Walrus before it pays, and the payment verifies there.
+//   SEALED=1: the business opts into sealed mode first (owner key); its decisions go to Walrus encrypted for one
+//   auditor; the public check passes, the auditor decrypts and verifies, and once removed the auditor is refused.
 //   pnpm tsx scripts/e2e-agent.ts [--base http://localhost:3000]
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -35,7 +37,10 @@ import {
   type OrgRules,
 } from "@sendsure/chain";
 import { parseCsvRecords, toBeancount, toHledger, toJournalCsv, toStatementCsv } from "@sendsure/core";
-import { verifyArcTx, verifyOrg } from "@sendsure/walrus";
+import { SealedPublisher, auditSealed, checkSealedPublic, ensureSealedCollections, verifyArcTx, verifyOrg, writeSealedConfig } from "@sendsure/walrus";
+import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { arg, loadEnv, need } from "./lib/env";
 import { api, bindMessage, check, failed, postRelay, signInAs, withChecks } from "./lib/relay";
 
@@ -74,6 +79,18 @@ const payee = privateKeyToAccount(generatePrivateKey());
 const bm = bindMessage(org, payeeRef, payee.address);
 const bound = await postRelay(base, "bind", { ...bm, signature: await payee.signTypedData(bindTypedData(bm)) });
 check(created.status === 200 && bound.status === 200, `org ${org} created, funded, budgeted; payee bound`);
+
+// SEALED=1: sealed mode on for this business before the agent's first run, with one throwaway auditor.
+const SEALED = process.env.SEALED === "1";
+const suiKey = (env: string, file: string) => readFileSync(process.env[env] ?? `${homedir()}/.config/sendsure-walrus/${file}`, "utf8").trim();
+const OWNER_CAP = "0x53d0de9b4aaad096ed0313923927e3464f27eb65794df885a2d92596d24dff1f" as never;
+const auditor = new Ed25519Keypair();
+const auditorAddress = auditor.getPublicKey().toSuiAddress();
+if (SEALED) {
+  await ensureSealedCollections(suiKey("OWNER_SUI_KEY_FILE", "testnet-sui.key"), OWNER_CAP);
+  const w = await writeSealedConfig(suiKey("OWNER_SUI_KEY_FILE", "testnet-sui.key"), OWNER_CAP, org, [auditorAddress]);
+  check(!!w.digest, `sealed mode on for ${org}, auditor ${auditorAddress.slice(0, 10)}…`);
+}
 
 const payeeToken = await signInAs(base, payee);
 const ownerToken = await signInAs(base, owner);
@@ -125,7 +142,9 @@ check(settledHash === d2?.decisionHash, `the Settled event carries the logged de
 
 // 3b. Walrus (when the server has it on): the paying decision was on Walrus before the payment, and the payment
 //     on Arc checks out against it with no SendSure server (apps/walrus/src/verify.ts).
-if (d2?.walrus && d2.walrus.state !== "off") {
+if (d2?.walrus && d2.walrus.state !== "off" && SEALED) {
+  check(d2.walrus.state === "published", `run #2 wrote its decision to Walrus, sealed, before paying (${d2.walrus.state}${d2.walrus.error ? `: ${d2.walrus.error}` : ""})`);
+} else if (d2?.walrus && d2.walrus.state !== "off") {
   check(d2.walrus.state === "published", `run #2 wrote its decision to Walrus before paying (${d2.walrus.state}${d2.walrus.error ? `: ${d2.walrus.error}` : ""}, Morse revision ${d2.walrus.revisionId})`);
   if (d2.tx?.hash) {
     const v = await verifyArcTx(d2.tx.hash as Hex);
@@ -144,7 +163,20 @@ if (process.env.EXPECT_MODEL) {
 }
 
 // 4b. Walrus: after the last run (decisions published before the anchor), the whole business checks out there.
-if (d2?.walrus && d2.walrus.state !== "off") {
+if (SEALED) {
+  const pub = await checkSealedPublic(org);
+  const pay = pub.payments.find((p) => p.event.name === "Settled");
+  check(pub.sealedOk && !!pay?.pointer && pay.before === true, `public check of the sealed business: ${pub.pointers.length} sealed records; the payment's record (decision #${pay?.pointer?.seq}) was created before it${pub.problems.length ? ` (${pub.problems.join(" ")})` : ""}`);
+  const audit = await auditSealed(org, auditor.getSecretKey());
+  check(audit.verified, `the auditor decrypts ${audit.revisions.length} records and verifies: chain ${audit.intact ? "intact" : "broken"}, ${audit.paymentsVerified}/${audit.payments} payments, anchor #${audit.anchor?.number} = decision ${audit.anchor?.decision}${audit.problems.length ? ` (${audit.problems.join(" ")})` : ""}`);
+  await writeSealedConfig(suiKey("OWNER_SUI_KEY_FILE", "testnet-sui.key"), OWNER_CAP, org, []);
+  const removed = await new SealedPublisher(suiKey("AGENT_SUI_KEY_FILE", "testnet-agent-sui.key")).setMember(org, auditorAddress, false);
+  const after = await auditSealed(org, auditor.getSecretKey()).then(
+    () => "still decrypts",
+    (err: unknown) => `refused (${String(err).slice(0, 90)})`,
+  );
+  check(after.startsWith("refused"), `auditor removed from ${removed.length} files: their next decrypt is ${after}`);
+} else if (d2?.walrus && d2.walrus.state !== "off") {
   const v = await verifyOrg(org);
   check(v.verified, `the whole business verifies on Walrus: ${v.revisions.length} decisions, ${v.paymentsVerified}/${v.payments} payments, anchor #${v.anchor?.number} = decision ${v.anchor?.decision}${v.problems.length ? ` (${v.problems.join(" ")})` : ""}`);
 }

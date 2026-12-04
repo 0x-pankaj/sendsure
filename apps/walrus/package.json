@@ -10,7 +10,9 @@
     "verify": "tsx scripts/verify.ts",
     "verify:org": "tsx scripts/verify-org.ts",
     "backfill": "tsx scripts/backfill.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "audit": "tsx scripts/audit.ts",
+    "sealed": "tsx scripts/sealed-business.ts"
   },
   "dependencies": {
     "@arcadiasystems/morse-sdk": "0.12.0",
