@@ -113,6 +113,14 @@ export function AgentPanel(props: { org: Address; signer: Signer; payeeName: (re
         The agent checks every open claim against your rules, holds anything unusual, asks you to co-sign where a person must, and
         pays the rest from your budget. Each decision is logged, its hash goes into the payment, and the log is anchored on Arc.
       </p>
+      <p className="hint">
+        On this testnet, every decision of a test org (amounts, payout addresses and the agent&apos;s reasons, never names) is also
+        written to Walrus before the agent pays, where anyone can read and check it:{" "}
+        <a href="https://sendsure-walrus.0xpankaj.workers.dev" target="_blank" rel="noopener">
+          SendSure on Walrus
+        </a>
+        .
+      </p>
       <div className="row">
         <button className="btn" disabled={busy} onClick={go}>
           {busy ? "The agent is working…" : "Run the agent now"}

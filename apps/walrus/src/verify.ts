@@ -1,10 +1,11 @@
 // Checks SendSure's payments against the decision records on Walrus, with no SendSure server or database:
 //
 //   1. Sui: find the business's entry in the Morse publication "sendsure", collection "decisions".
-//   2. Walrus: download every revision and recompute each record's hash. Every record must name the hash of the
-//      one before it, back to the genesis hash, and revision i must be decision seq i+1.
-//   3. Arc: find the Mandate events (Settled / Escalated / Refused / AlreadySettled / Anchored) that carry those
-//      hashes. A payment is verified when its Settled event's decisionHash is the hash of a linked revision.
+//   2. Walrus: download every revision (the record bytes).
+//   3. Arc: every Mandate event of the business (from Arc's explorer, or block by block from the RPC), and the
+//      log head the agent last anchored on the Mandate.
+//   4. analyze.ts decides: the chain links back to genesis, Walrus holds everything Arc anchored, and every
+//      payment carries the hash of a decision on Walrus.
 //
 // Runs the same in Node, a Worker and a browser: it only talks to Arc's public RPC and explorer, a Sui fullnode
 // (gRPC) and a Walrus aggregator.
@@ -12,55 +13,29 @@ import { createPublicClient, http, parseEventLogs, type Address, type Hex, type 
 import { arcTestnet, explorerTx, mandateAbi } from "@sendsure/chain";
 import type { Entry } from "@arcadiasystems/morse-sdk";
 import { MORSE } from "./config";
-import { GENESIS, hashRecord, type DecisionRecord } from "./log";
+import { analyze, linkRevisions, type Analysis, type ArcEvent, type EventName, type RevisionCheck } from "./analyze";
 import { morseClients } from "./publish";
 
 export const EVENTS = ["Settled", "Escalated", "Refused", "AlreadySettled", "Anchored"] as const;
-export type EventName = (typeof EVENTS)[number];
+export type { ArcEvent, EventName, RevisionCheck, Analysis };
 export type Progress = (step: "arc-tx" | "sui" | "walrus" | "arc-events", detail: string) => void;
-
-export interface RevisionCheck {
-  revisionId: number;
-  seq: number | null;
-  hash: Hex | null;
-  linked: boolean;
-  blobObjectId: string;
-  blobId: string | null;
-  author: string;
-  record: DecisionRecord | null;
-  raw: string | null;
-  error?: string;
-}
 
 export interface OrgLog {
   org: string;
   entryId: number | null;
   revisions: RevisionCheck[];
-  /** Every revision decodes, has the right seq and points at the previous one. */
   intact: boolean;
 }
 
-export interface ArcEvent {
-  name: EventName;
-  /** The Mandate (business) that emitted it. */
-  org: Address;
-  tx: Hex;
-  block: string;
-  url: string;
-  claimId: Hex | null;
-  amount: string | null;
-  payout: Address | null;
-  /** The decision hash, or for Anchored the head. */
-  hash: Hex;
-  /** For Anchored: the decision seq the head covers. */
-  anchorSeq: number | null;
-}
-
-export interface OrgCheck extends OrgLog {
-  /** Arc events found for each revision, matched by decision hash (or anchor head). */
-  arc: Record<number, ArcEvent[]>;
-  /** Settled events whose decision hash is the hash of a linked revision. */
-  paymentsVerified: number;
+export interface OrgCheck extends Analysis {
+  org: string;
+  entryId: number | null;
+  /** Where the Arc events came from: Arc's explorer (every log of the Mandate) plus the RPC for recent blocks,
+   *  or the RPC alone when the explorer is down. */
+  eventsFrom: "explorer+rpc" | "rpc";
+  /** What analyze() was given, so a page can re-run it (the verifier's "change one byte" demo). */
+  events: ArcEvent[];
+  onchainAnchor: { seq: number; head: Hex } | null;
 }
 
 export interface TxCheck {
@@ -74,6 +49,7 @@ export interface TxCheck {
 }
 
 const arcClient = (url?: string) => createPublicClient({ chain: arcTestnet, transport: http(url ?? arcTestnet.rpcUrls.default.http[0]) });
+const EXPLORER = arcTestnet.blockExplorers.default.url;
 
 function toArcEvents(logs: Log[]): ArcEvent[] {
   return parseEventLogs({ abi: mandateAbi, logs, eventName: [...EVENTS] }).map((l) => {
@@ -93,11 +69,21 @@ function toArcEvents(logs: Log[]): ArcEvent[] {
   });
 }
 
-/** Reads a Walrus Blob object's content id from its BCS bytes. */
+/**
+ * A Walrus Blob object's content id (from its BCS bytes) and when it was registered on Morse: the checkpoint time
+ * of the object's last transaction. A later change to the object (say, extending storage) only moves that time
+ * later, so "written before the payment" can never pass wrongly.
+ */
 async function blobInfo(client: ReturnType<typeof morseClients>["client"], objectId: string) {
-  const o = await client.core.getObject({ objectId, include: { content: true } });
+  const o = await client.core.getObject({ objectId, include: { content: true, previousTransaction: true } });
   const b = o.object.content as Uint8Array | undefined;
-  if (!b || b.length < 68) return null;
+  const prev = o.object.previousTransaction ?? null;
+  const t = prev ? await client.core.getTransaction({ digest: prev }).catch(() => null) : null;
+  const tx = t && "Transaction" in t ? (t as { Transaction: { timestampMs: number | null } }).Transaction : null;
+  return { blobId: b && b.length >= 68 ? blobIdOf(b) : null, writtenTx: prev, writtenAtMs: tx?.timestampMs ?? null };
+}
+
+function blobIdOf(b: Uint8Array) {
   // struct Blob { id: UID(32), registered_epoch: u32, blob_id: u256, ... }. A Walrus blob id is the u256's
   // little-endian bytes in URL-safe base64 without padding, which is how BCS already lays them out.
   let s = "";
@@ -141,76 +127,124 @@ export async function loadOrgLog(org: string, c = morseClients(), onProgress?: P
   }
   onProgress?.("sui", `Entry #${entry.id}: ${entry.revisions.length} revisions`);
   let done = 0;
-  const revisions = await mapLimit([...entry.revisions], 6, async (rev): Promise<RevisionCheck> => {
+  const raw = await mapLimit([...entry.revisions], 6, async (rev): Promise<RevisionCheck> => {
     const blobObjectId = rev.blobRef.kind === "blob" ? String(rev.blobRef.blobObjectId) : `quilt:${String(rev.blobRef.patchId)}`;
-    const base = { revisionId: rev.id, blobObjectId, author: rev.author, linked: false };
+    const base = { revisionId: rev.id, blobObjectId, author: rev.author, linked: false, seq: null, hash: null, record: null };
     try {
-      const [bytes, blobId] = await Promise.all([
+      const [bytes, info] = await Promise.all([
         c.blobs.readBlobRef(rev.blobRef),
         rev.blobRef.kind === "blob" ? blobInfo(c.client, rev.blobRef.blobObjectId).catch(() => null) : null,
       ]);
-      const raw = new TextDecoder().decode(bytes);
-      const { parsed, hash } = hashRecord(raw);
-      onProgress?.("walrus", `Downloaded and hashed ${++done} of ${entry.revisions.length} records`);
-      return { ...base, seq: parsed.seq, hash, blobId, record: parsed, raw };
+      onProgress?.("walrus", `Downloaded ${++done} of ${entry.revisions.length} records`);
+      return { ...base, blobId: info?.blobId ?? null, writtenTx: info?.writtenTx ?? null, writtenAtMs: info?.writtenAtMs ?? null, raw: new TextDecoder().decode(bytes) };
     } catch (err) {
       onProgress?.("walrus", `Downloaded ${++done} of ${entry.revisions.length} records`);
-      return { ...base, seq: null, hash: null, blobId: null, record: null, raw: null, error: String(err).slice(0, 200) };
+      return { ...base, blobId: null, raw: null, error: String(err).slice(0, 200) };
     }
   });
-  let prev: Hex = GENESIS;
-  let intact = true;
-  for (const r of revisions) {
-    r.linked = r.record !== null && r.seq === r.revisionId + 1 && r.record.prevHash === prev && r.record.org.toLowerCase() === org.toLowerCase();
-    if (!r.linked) intact = false;
-    prev = r.hash ?? ("0x" as Hex);
+  const linked = linkRevisions(org, raw);
+  onProgress?.("walrus", `Hashed ${raw.length} records: chain ${linked.intact ? "links back to genesis" : "is broken"}`);
+  return { org, entryId: entry.id, ...linked };
+}
+
+/** Every Mandate event of a business, from Arc's explorer (all logs of the address, newest first, paged). */
+async function explorerEvents(org: string): Promise<ArcEvent[]> {
+  const logs: Log[] = [];
+  let params = "";
+  for (let page = 0; page < 60; page++) {
+    const r = await fetch(`${EXPLORER}/api/v2/addresses/${org}/logs${params}`);
+    if (!r.ok) throw new Error(`explorer ${r.status}`);
+    const d = (await r.json()) as {
+      items: { topics: (string | null)[]; data: string; block_number: number; transaction_hash: string; index: number; block_hash: string }[];
+      next_page_params: Record<string, string | number> | null;
+    };
+    for (const it of d.items) {
+      logs.push({
+        address: org as Address,
+        topics: it.topics.filter((t): t is string => !!t) as [Hex, ...Hex[]],
+        data: it.data as Hex,
+        blockNumber: BigInt(it.block_number),
+        blockHash: it.block_hash as Hex,
+        transactionHash: it.transaction_hash as Hex,
+        logIndex: it.index,
+        transactionIndex: 0,
+        removed: false,
+      });
+    }
+    if (!d.next_page_params) return toArcEvents(logs);
+    params = `?${new URLSearchParams(Object.entries(d.next_page_params).map(([k, v]) => [k, String(v)])).toString()}`;
   }
-  return { org, entryId: entry.id, revisions, intact };
+  throw new Error("explorer: too many pages");
 }
 
 /**
- * A whole business: its chain on Walrus, then the Arc events carrying each decision's hash. Arc's public RPC no
- * longer finds old transactions by hash but still serves logs by block, and each record names the block it was
- * decided at, so every decision is looked up in the blocks right after it.
+ * From the RPC: the blocks right after each decision's block (records name the block they were decided at), and
+ * the newest blocks up to the chain head, which Arc's explorer may not have indexed yet.
  */
-export async function verifyOrg(org: string, opts: { arcRpcUrl?: string; span?: number; onProgress?: Progress } = {}): Promise<OrgCheck> {
-  const log = await loadOrgLog(org, morseClients(), opts.onProgress);
-  const arc = arcClient(opts.arcRpcUrl);
-  const span = BigInt(opts.span ?? 3000);
+async function blockEvents(org: string, revisions: RevisionCheck[], arc: ReturnType<typeof arcClient>, tailFrom: bigint | null, span = 3000n): Promise<ArcEvent[]> {
   const latest = await arc.getBlockNumber();
-  const blocks = log.revisions
+  const tail = (() => {
+    const floor = latest > 50_000n ? latest - 50_000n : 0n;
+    const from = tailFrom !== null && tailFrom > floor ? tailFrom : floor;
+    return [from, latest] as [bigint, bigint];
+  })();
+  const blocks = revisions
     .map((r) => (r.record?.check as { block?: string } | undefined)?.block)
     .filter((b): b is string => !!b)
     .map(BigInt)
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const ranges: [bigint, bigint][] = [...blocks.map((b): [bigint, bigint] => [b, b + span > latest ? latest : b + span]), tail].sort((a, b) =>
+    a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0,
+  );
   const windows: [bigint, bigint][] = [];
-  for (const b of blocks) {
+  for (const [from, end] of ranges) {
     const last = windows[windows.length - 1];
-    const end = b + span > latest ? latest : b + span;
-    if (last && b <= last[1]) last[1] = end > last[1] ? end : last[1];
-    else windows.push([b, end]);
+    if (last && from <= last[1]) last[1] = end > last[1] ? end : last[1];
+    else windows.push([from, end]);
   }
-  const byHash = new Map<string, ArcEvent[]>();
-  let w = 0;
+  const out: ArcEvent[] = [];
   for (const [from, to] of windows) {
-    opts.onProgress?.("arc-events", `Reading Arc blocks ${from}–${to} (${++w} of ${windows.length})`);
     for (let a = from; a <= to; a += 9_999n) {
       const b = a + 9_998n > to ? to : a + 9_998n;
-      for (const ev of toArcEvents(await arc.getLogs({ address: org as Address, fromBlock: a, toBlock: b }))) {
-        const key = ev.hash.toLowerCase();
-        byHash.set(key, [...(byHash.get(key) ?? []), ev]);
-      }
+      out.push(...toArcEvents(await arc.getLogs({ address: org as Address, fromBlock: a, toBlock: b })));
     }
   }
-  const arcByRev: Record<number, ArcEvent[]> = {};
-  let paymentsVerified = 0;
-  for (const r of log.revisions) {
-    const evs = r.hash ? (byHash.get(r.hash.toLowerCase()) ?? []) : [];
-    arcByRev[r.revisionId] = evs;
-    if (r.linked && evs.some((e) => e.name === "Settled")) paymentsVerified++;
+  return out;
+}
+
+/** A whole business: its chain on Walrus against everything Arc has for it. */
+export async function verifyOrg(org: string, opts: { arcRpcUrl?: string; onProgress?: Progress } = {}): Promise<OrgCheck> {
+  const log = await loadOrgLog(org, morseClients(), opts.onProgress);
+  const arc = arcClient(opts.arcRpcUrl);
+  opts.onProgress?.("arc-events", "Reading every SendSure event of this business on Arc");
+  let fromExplorer: ArcEvent[] | null = null;
+  try {
+    fromExplorer = await explorerEvents(org);
+  } catch {
+    fromExplorer = null;
   }
-  opts.onProgress?.("arc-events", `${paymentsVerified} payment(s) on Arc carry the hash of a decision on Walrus`);
-  return { ...log, arc: arcByRev, paymentsVerified };
+  const lastIndexed = fromExplorer?.length ? fromExplorer.reduce((m, e) => (BigInt(e.block) > m ? BigInt(e.block) : m), 0n) : null;
+  const fromRpc = await blockEvents(org, log.revisions, arc, lastIndexed);
+  const seen = new Set<string>();
+  const events = [...(fromExplorer ?? []), ...fromRpc].filter((e) => {
+    const k = `${e.tx.toLowerCase()}:${e.name}:${e.hash.toLowerCase()}`;
+    return seen.has(k) ? false : (seen.add(k), true);
+  });
+  const eventsFrom: OrgCheck["eventsFrom"] = fromExplorer ? "explorer+rpc" : "rpc";
+  // Block times for payments, to tell a decision written before the money moved from a backfilled one.
+  const times = new Map<string, number | null>();
+  for (const e of events.filter((x) => x.name === "Settled")) {
+    if (!times.has(e.block)) times.set(e.block, await arc.getBlock({ blockNumber: BigInt(e.block) }).then((b) => Number(b.timestamp) * 1000).catch(() => null));
+    e.timeMs = times.get(e.block) ?? null;
+  }
+  const [seq, head] = await Promise.all([
+    arc.readContract({ address: org as Address, abi: mandateAbi, functionName: "anchorSeq" }).catch(() => 0n),
+    arc.readContract({ address: org as Address, abi: mandateAbi, functionName: "anchorHead" }).catch(() => null),
+  ]);
+  const onchainAnchor = head ? { seq: Number(seq), head } : null;
+  const a = analyze(org, log.revisions, events, onchainAnchor);
+  opts.onProgress?.("arc-events", `${a.paymentsVerified} of ${a.payments} payment(s) carry the hash of a decision on Walrus${a.anchor ? `; anchor #${a.anchor.number} ${a.anchor.onWalrus ? `= decision ${a.anchor.decision}` : "is not on Walrus"}` : ""}`);
+  return { org, entryId: log.entryId, eventsFrom, events, onchainAnchor, ...a };
 }
 
 /** One Arc transaction's Mandate events. Falls back to the explorer for its block when the RPC has pruned it. */
@@ -218,7 +252,7 @@ async function arcTxEvents(tx: Hex, arcRpcUrl?: string) {
   const arc = arcClient(arcRpcUrl);
   const receipt = await arc.getTransactionReceipt({ hash: tx }).catch(() => null);
   if (receipt) return { block: receipt.blockNumber, events: toArcEvents(receipt.logs) };
-  const r = await fetch(`${arcTestnet.blockExplorers.default.url}/api/v2/transactions/${tx}`);
+  const r = await fetch(`${EXPLORER}/api/v2/transactions/${tx}`);
   if (!r.ok) throw new Error(`Arc has no transaction ${tx}`);
   const t = (await r.json()) as { block_number?: number; block?: number; to?: { hash?: string } | string };
   const block = BigInt(t.block_number ?? t.block ?? 0);
@@ -235,10 +269,8 @@ export async function verifyArcTx(tx: Hex, opts: { arcRpcUrl?: string; onProgres
   opts.onProgress?.("arc-tx", events.length ? `${events.length} SendSure event(s) in block ${block}` : "No SendSure events in this transaction");
   const log = org ? await verifyOrg(org, opts) : null;
   const checked = events.map((e) => {
-    const match =
-      e.anchorSeq !== null ? (log?.revisions[e.anchorSeq - 1] ?? null) : (log?.revisions.find((r) => r.hash === e.hash) ?? null);
-    const verified = !!match && match.hash === e.hash && !!log && log.revisions.slice(0, match.revisionId + 1).every((r) => r.linked);
-    return { ...e, match, verified };
+    const match = log?.revisions.find((r) => (log.arc[r.revisionId] ?? []).some((x) => x.tx.toLowerCase() === e.tx.toLowerCase() && x.name === e.name)) ?? null;
+    return { ...e, match, verified: !!match };
   });
   return { tx, arcUrl: explorerTx(tx), block: block.toString(), org, events: checked, log, verified: checked.length > 0 && checked.every((e) => e.verified) };
 }

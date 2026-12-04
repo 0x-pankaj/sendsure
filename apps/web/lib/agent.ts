@@ -581,13 +581,15 @@ export async function runAgent(
     decisions.push(d);
   }
 
+  // The run's other decisions (escalations, holds) go to Walrus before the head is anchored on Arc, so the
+  // anchored head is already on Walrus when anyone checks. A failure here only delays them: the
+  // sendsure-walrus cron catches up, and nothing was paid on their account.
+  const lastSeq = decisions[decisions.length - 1]?.seq;
+  if (lastSeq) await publishDecisions(org, lastSeq);
   let anchor: RunResult["anchor"] = null;
   if (opts.execute && decisions.length) {
     anchor = await anchorHead(db, org).catch(() => null);
   }
-  // The run's other decisions (escalations, holds) go to Walrus too; the sendsure-walrus cron retries misses.
-  const lastSeq = decisions[decisions.length - 1]?.seq;
-  if (lastSeq) await inBackground(publishDecisions(org, lastSeq));
   // Tell the org's people (their webhook, if set): a claim that newly needs a co-sign, and every payment.
   const notes: string[] = [];
   for (const d of decisions) {

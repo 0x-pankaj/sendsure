@@ -31,6 +31,16 @@ export default function DataPage() {
         </li>
       </ul>
 
+      <h2>On Walrus (public, testnet test orgs)</h2>
+      <p>
+        On this testnet, the agent writes each decision of a test org (sandbox orgs, and our own) to Walrus through Morse before
+        it pays: the contract&apos;s check, the payout address and amount, the invoice reference hash, the cash plan and the
+        agent&apos;s and the model&apos;s reasons, which can quote an invoice number. Supplier names never leave your browser, so they are not in it. Anyone can read
+        these records and check a payment against them at{" "}
+        <a href="https://sendsure-walrus.0xpankaj.workers.dev">sendsure-walrus.0xpankaj.workers.dev</a>. Walrus storage is
+        public and cannot be recalled once read; records expire after 53 Walrus epochs unless renewed.
+      </p>
+
       <h2>On our server (Cloudflare D1)</h2>
       <ul>
         <li>Claims payees signed: payout address, amount, invoice number, work period, the description they wrote, signature.</li>

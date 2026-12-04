@@ -106,3 +106,9 @@ footer { max-width: 1080px; margin: 0 auto; padding: 24px; color: var(--muted); 
   .voices { grid-template-columns: 1fr; }
   .rows { grid-template-columns: 1fr; }
 }
+
+.problems { margin: 0 0 18px; padding: 14px 18px 14px 34px; border-radius: 12px; background: var(--stop-bg); color: var(--stop); font-size: 14.5px; }
+.problems li { margin: 3px 0; }
+.card.broken { border-color: #f3b4ad; box-shadow: 0 0 0 4px var(--stop-bg), var(--shadow); }
+.tamper { margin-left: auto; font: 600 12px var(--font); color: var(--muted); background: #fff; border: 1px dashed var(--line); border-radius: 999px; padding: 4px 10px; cursor: pointer; }
+.tamper:hover { color: var(--stop); border-color: var(--stop); }
