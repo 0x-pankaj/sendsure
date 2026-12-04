@@ -1,0 +1,145 @@
+// Writes SendSure decision records to Walrus through Morse.
+//
+// One Morse entry per business (named by its Mandate address); one public revision per decision, in order, so
+// revision i holds decision seq i+1 byte for byte. The bytes are uploaded through a Walrus publisher, read back
+// from an aggregator and compared before the revision is registered on Sui, and the agent signs the Sui
+// transaction with its own PublisherCap.
+import { SuiGrpcClient } from "@mysten/sui/grpc";
+import {
+  HttpAggregatorReadAdapter,
+  HttpPublisherWriteAdapter,
+  KeypairAdapter,
+  RpcPublicationReader,
+  addEntry,
+  publishDirect,
+  toSuiAddress,
+  type Entry,
+} from "@arcadiasystems/morse-sdk";
+import type { Hex } from "viem";
+import { MORSE, morse } from "./config";
+import { hashRecord } from "./log";
+
+export interface DecisionToPublish {
+  org: string;
+  seq: number;
+  /** The exact stored record string (canonical JSON). Its hash must equal `hash`. */
+  record: string;
+  hash: Hex;
+}
+
+export interface Published {
+  org: string;
+  seq: number;
+  entryId: number;
+  revisionId: number;
+  blobId: string;
+  blobObjectId: string;
+  /** Sui transaction that registered the revision; null when it was already on Morse. */
+  digest: string | null;
+  reused: boolean;
+}
+
+/** An earlier decision of this business is not on Morse yet; publish from `nextSeq` first. */
+export class GapError extends Error {
+  constructor(readonly org: string, readonly nextSeq: number, readonly wanted: number) {
+    super(`decision ${wanted} of ${org} is ahead of Morse: publish from seq ${nextSeq} first`);
+  }
+}
+
+const sameOrg = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export function morseClients(fetchImpl: typeof fetch = fetch) {
+  const client = new SuiGrpcClient({ network: MORSE.network, baseUrl: MORSE.suiRpcUrl });
+  const reader = RpcPublicationReader.fromMorseConfig(morse, client);
+  const blobs = HttpAggregatorReadAdapter.fromMorseConfig(morse, client, { fetch: fetchImpl } as never);
+  return { client, reader, blobs };
+}
+
+export class DecisionPublisher {
+  private readonly c: ReturnType<typeof morseClients>;
+  private readonly adapter: KeypairAdapter;
+  private readonly writer: HttpPublisherWriteAdapter;
+  private readonly entries = new Map<string, number>();
+
+  constructor(secretKey: string, fetchImpl: typeof fetch = fetch) {
+    this.c = morseClients(fetchImpl);
+    this.adapter = KeypairAdapter.fromSecretKey(secretKey, this.c.client);
+    this.writer = HttpPublisherWriteAdapter.fromConfig({
+      publisherUrl: MORSE.publisherUrl,
+      ownerAddress: toSuiAddress(MORSE.agentAddress),
+      fetch: fetchImpl,
+    });
+  }
+
+  /** The business's entry, or null if it has never published. */
+  async entryFor(org: string): Promise<Entry | null> {
+    const known = this.entries.get(org.toLowerCase());
+    if (known !== undefined) return this.c.reader.getEntry(MORSE.publicationId, MORSE.collection, known);
+    for await (const e of this.c.reader.scanEntries(MORSE.publicationId, MORSE.collection)) {
+      if (sameOrg(e.name, org)) {
+        this.entries.set(org.toLowerCase(), e.id);
+        return e;
+      }
+    }
+    return null;
+  }
+
+  /** Publishes one decision. Safe to retry: a decision already on Morse is checked and returned, not re-written. */
+  async publish(d: DecisionToPublish): Promise<Published> {
+    const { parsed, hash } = hashRecord(d.record);
+    if (hash !== d.hash || parsed.seq !== d.seq || !sameOrg(parsed.org, d.org))
+      throw new Error(`record does not hash to decision ${d.seq} of ${d.org}`);
+
+    const entry = await this.entryFor(d.org);
+    const have = entry?.revisions.length ?? 0;
+    const want = d.seq - 1;
+    if (entry && have > want) {
+      const rev = entry.revisions[want]!;
+      const bytes = await this.c.blobs.readBlobRef(rev.blobRef);
+      const onMorse = hashRecord(new TextDecoder().decode(bytes)).hash;
+      if (onMorse !== d.hash) throw new Error(`Morse revision ${want} of ${d.org} holds a different decision (${onMorse})`);
+      return { org: d.org, seq: d.seq, entryId: entry.id, revisionId: want, blobId: "", blobObjectId: rev.blobRef.kind === "blob" ? rev.blobRef.blobObjectId : "", digest: null, reused: true };
+    }
+    if (have < want) throw new GapError(d.org, have + 1, d.seq);
+
+    const bytes = new TextEncoder().encode(d.record);
+    // Morse rejects non-deletable blobs (entry::EBlobNotDeletable, "platform policy"). Deleting one would leave
+    // the Arc decision hash with no matching revision, which the verifier reports as missing.
+    const up = await this.writer.uploadBlob(bytes, { epochs: MORSE.epochs, deletable: true });
+    await this.readBack(up.blobId, d.record);
+
+    const common = {
+      publicationId: MORSE.publicationId,
+      publisherCapId: MORSE.agentPublisherCapId,
+      collectionName: MORSE.collection,
+      blobObjectId: up.blobObjectId,
+      contentType: "application/json",
+    };
+    if (!entry) {
+      const r = await addEntry(this.adapter, morse, { ...common, name: d.org });
+      this.entries.set(d.org.toLowerCase(), r.entryId);
+      return { org: d.org, seq: d.seq, entryId: r.entryId, revisionId: r.revisionId, blobId: up.blobId, blobObjectId: up.blobObjectId, digest: r.digest, reused: false };
+    }
+    const r = await publishDirect(this.adapter, morse, { ...common, entryId: entry.id });
+    if (r.revisionId !== want) throw new Error(`Morse put decision ${d.seq} of ${d.org} at revision ${r.revisionId}, expected ${want}`);
+    return { org: d.org, seq: d.seq, entryId: entry.id, revisionId: r.revisionId, blobId: up.blobId, blobObjectId: up.blobObjectId, digest: r.digest, reused: false };
+  }
+
+  /** Testnet storage nodes can lag a fresh upload: retry the aggregator for up to ~20 s. */
+  private async readBack(blobId: string, expected: string) {
+    let last: unknown;
+    for (let i = 0; i < 8; i++) {
+      try {
+        const got = new TextDecoder().decode(await this.c.blobs.readBlob(blobId as never));
+        if (got !== expected) throw new Error(`Walrus returned different bytes for ${blobId}`);
+        return;
+      } catch (err) {
+        last = err;
+        if (String(err).includes("different bytes")) throw err;
+        await sleep(2500);
+      }
+    }
+    throw new Error(`blob ${blobId} could not be read back: ${String(last)}`);
+  }
+}

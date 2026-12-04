@@ -7,6 +7,9 @@ import { serverClient } from "./relayer";
 
 export const DEPLOY_BLOCK = 64_484_273n;
 const WINDOW = 9_999n;
+// Arc's public testnet RPC (rpc.testnet.arc.io) answers "requested range too large" to a getLogs call that names
+// 50 or more addresses, whatever the block range; 10 is accepted. One 100-address call stalled the index on Oct 17.
+const ORG_BATCH = 10;
 const pick = (abi: readonly unknown[], names: string[]) =>
   (abi as AbiEvent[]).filter((x) => x.type === "event" && names.includes(x.name));
 const FACTORY_EVENTS = pick(mandateFactoryAbi, ["MandateCreated"]);
@@ -64,10 +67,10 @@ export async function indexerTick(opts: { maxWindows?: number; minIntervalSec?: 
         toBlock: to,
       })) as unknown as DecodedLog[]),
     ];
-    for (let i = 0; i < orgs.length; i += 100) {
+    for (let i = 0; i < orgs.length; i += ORG_BATCH) {
       logs.push(
         ...((await serverClient.getLogs({
-          address: orgs.slice(i, i + 100),
+          address: orgs.slice(i, i + ORG_BATCH),
           events: MANDATE_EVENTS,
           fromBlock: from,
           toBlock: to,
