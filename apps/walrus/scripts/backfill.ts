@@ -6,6 +6,10 @@
 //
 // Only for sandbox and first-party test businesses: Walrus is public, and a record carries payout addresses,
 // amounts and the model's reasoning.
+//
+// Run it only while the sendsure-walrus Worker is not writing the same business (its Durable Object keeps going
+// after a dropped /api/publish call): two writers can race. publish() re-checks the entry before it registers a
+// revision, and Sui rejects two transactions built on the same PublisherCap version, but don't lean on that.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { DecisionPublisher, hashRecord } from "../src";

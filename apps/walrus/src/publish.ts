@@ -109,6 +109,18 @@ export class DecisionPublisher {
     const up = await this.upload(bytes);
     await this.readBack(up.blobId, d.record);
 
+    // Uploading takes seconds. If another writer appended to this entry meanwhile (say, the Worker while a
+    // backfill script runs), registering now would put this decision at the wrong revision: stop and let the
+    // caller retry from the new state. (Two transactions built on the same PublisherCap version also conflict
+    // on Sui, so only one of two racing writes can land.)
+    if (entry) {
+      this.entries.delete(d.org.toLowerCase());
+      const now = await this.entryFor(d.org);
+      if ((now?.revisions.length ?? 0) !== have) throw new Error(`another writer appended to ${d.org} while this decision was uploading; retry`);
+    } else if (await this.entryFor(d.org)) {
+      throw new Error(`another writer created the entry for ${d.org} while this decision was uploading; retry`);
+    }
+
     const common = {
       publicationId: MORSE.publicationId,
       publisherCapId: MORSE.agentPublisherCapId,
