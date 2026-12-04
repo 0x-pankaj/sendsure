@@ -1,57 +1,57 @@
 {
   "note": "First-party end-to-end agent run with throwaway keys on a SANDBOX org. Not traction.",
-  "ranAtUnix": 1791662082,
+  "ranAtUnix": 1796373430,
   "base": "https://sendsure.0xpankaj.workers.dev",
-  "org": "0xBEA19b0E09E8D715f2B59B3E2d131f947290BF42",
-  "payee": "0x7589406B67c625EEc590538409932c3cB3A296a6",
-  "planner": "rules + claude-opus-5-5 via Anthropic API",
+  "org": "0x8260548C883858BDFF7f2f812a90D07cb39f07FB",
+  "payee": "0x63bDF800839A7941321960CBdDCA04c84e9d6D46",
+  "planner": "rules",
   "runs": [
     {
       "invoice": "INV-A",
       "action": "escalate",
-      "reason": "This is the first payment to a new or changed payout address, so a person has to approve it first. The description also says the work was done in early September, but the invoice covers Sep 26 to Oct 10, so ask the payee about the dates."
+      "reason": "First payment to a new or changed address needs a human co-sign. Co-sign it in SendSure to pay it."
     },
     {
       "invoice": "INV-A",
       "action": "pay",
-      "tx": "https://explorer.testnet.arc.io/tx/0xd84cd7b96d1edd3087541915834e1e90c83fc9f1a72ba377a238cc3c3fbaa45d",
-      "decisionHash": "0xafe7dc9ff7bf2aaf9fc610511a145d4865c54c05c201556a9cacb4af1a7f8347"
+      "tx": "https://explorer.testnet.arc.io/tx/0xbad8b8b721ede711204b1c304cf1aea695fab43b9887826452712e1ca25dad4a",
+      "decisionHash": "0x52e91cb9636975f930bc45580354410b4487ce07cf2a4ba52fbd78a47a7d6acd"
     },
     {
       "invoice": "INV-B",
       "action": "escalate",
-      "reason": "The description asks us to pay a new wallet and says it's urgent, which is a common scam pattern. It also has the same amount and overlapping dates as another claim from this payee, so a person should check with the payee through a contact you already trust before anything is paid."
+      "reason": "Held for a person: same amount as another claim from this payee in the last 60 days; the work period overlaps another claim from this payee; the description asks to change payment details, or to hurry."
     }
   ],
-  "cosign": "https://explorer.testnet.arc.io/tx/0x2e9c0b507a74f296f69897be9ce8e2b46500d50665b92bea0383545c22d6b070",
-  "anchor": "https://explorer.testnet.arc.io/tx/0x4d7a3ae26997e1239a6285e42a710bb8058c66db8095466418ed5f9a7876f197",
+  "cosign": "https://explorer.testnet.arc.io/tx/0x9a6bb64c3b3f163e46e53ff0e0316fe21da6fa9832bc9c255d49ba1122616851",
+  "anchor": "https://explorer.testnet.arc.io/tx/0x36fa6121f3b6a198b8393a8e2eae87807ce0b4201d12d7f3ab743be29d857701",
   "logIntact": true,
   "replay": {
     "chainIntact": true,
     "signatureOk": true,
     "checkAtBlock": {
-      "block": 66529900,
+      "block": 75539847,
       "outcome": "PAYABLE",
       "reason": "NONE",
       "matches": true
     },
     "payment": {
-      "tx": "0xd84cd7b96d1edd3087541915834e1e90c83fc9f1a72ba377a238cc3c3fbaa45d",
+      "tx": "0xbad8b8b721ede711204b1c304cf1aea695fab43b9887826452712e1ca25dad4a",
       "event": "Settled",
       "carriesDecisionHash": true
     }
   },
   "checks": {
-    "passed": 13,
-    "total": 13,
+    "passed": 14,
+    "total": 14,
     "list": [
       {
         "ok": true,
-        "what": "org 0xBEA19b0E09E8D715f2B59B3E2d131f947290BF42 created, funded, budgeted; payee bound"
+        "what": "org 0x8260548C883858BDFF7f2f812a90D07cb39f07FB created, funded, budgeted; payee bound"
       },
       {
         "ok": true,
-        "what": "run #1: INV-A escalate (This is the first payment to a new or changed payout address, so a person has to approve it first. The description also says the work was done in early September, but the invoice covers Sep 26 to Oct 10, so ask the payee about the dates.)"
+        "what": "run #1: INV-A escalate (First payment to a new or changed address needs a human co-sign. Co-sign it in SendSure to pay it.)"
       },
       {
         "ok": true,
@@ -67,15 +67,19 @@
       },
       {
         "ok": true,
-        "what": "run #3: INV-B passes the contract but the agent says escalate (The description asks us to pay a new wallet and says it's urgent, which is a common scam pattern. It also has the same amount and overlapping dates as another claim from this payee, so a person should check with the payee through a contact you already trust before anything is paid.)"
+        "what": "run #2 wrote its decision to Walrus before paying (published, Morse revision 1)"
       },
       {
         "ok": true,
-        "what": "the model reviewed run #3 (rules + claude-opus-5-5 via Anthropic API): escalate: The description asks us to pay a new wallet and says it's urgent, which is a common scam pattern. It also has the same amount and overlapping dates as another claim from this payee, so a person should check with the payee through a contact you already trust before anything is paid."
+        "what": "the payment verifies against Walrus without SendSure: decision #2 on Morse entry 4, chain intact"
       },
       {
         "ok": true,
-        "what": "replay of decision #2: chain ok, payee signature ok, check() at block 66529900 = PAYABLE, payment event carries its hash, anchor #2 matches"
+        "what": "run #3: INV-B passes the contract but the agent says escalate (Held for a person: same amount as another claim from this payee in the last 60 days; the work period overlaps another claim from this payee; the description asks to change payment details, or to hurry.)"
+      },
+      {
+        "ok": true,
+        "what": "replay of decision #2: chain ok, payee signature ok, check() at block 75539847 = PAYABLE, payment event carries its hash, anchor #2 matches"
       },
       {
         "ok": true,
@@ -87,11 +91,11 @@
       },
       {
         "ok": true,
-        "what": "books: 1 payment, 1 chain balance check; bean-check passes"
+        "what": "books: 1 payment, 1 chain balance check; bean-check not installed (skipped)"
       },
       {
         "ok": true,
-        "what": "books: hledger check --strict passes (balance asserted from the chain)"
+        "what": "books: hledger check --strict not installed (skipped)"
       },
       {
         "ok": true,
