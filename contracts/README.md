@@ -71,8 +71,11 @@ cd contracts && forge test
   silently redirect them.
 - **Real Arc USDC not yet tested here.** Unit tests use a mock FiatToken. Arc's USDC behaviour is
   checked by the live smoke test on testnet (see `deployments/`).
-- **Not audited.** Testnet only.
+- **Not audited.** Live on Arc mainnet since Oct 17, 2026 ([addresses](../deployments/arc-mainnet.json)), with
+  the beta limits in [`packages/chain/src/org.ts`](../packages/chain/src/org.ts) enforced by the app. For the
+  Olympix scan and the open review items, see [`OLYMPIX_CONTEXT.md`](../OLYMPIX_CONTEXT.md).
 
 **Status:** reviewed Sep 29 (one `transferFrom` in the codebase, inside `settle()`; `check()` and
 `settle()` share one rule function; no owner or agent path changes a bound payout; effects happen before
-the transfer; the implementation cannot be initialised). Deployment to Arc testnet is next.
+the transfer; the implementation cannot be initialised). Since then deployed to Arc testnet and, on Oct 17,
+2026, to Arc mainnet.
