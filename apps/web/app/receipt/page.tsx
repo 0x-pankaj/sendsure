@@ -17,6 +17,9 @@ interface Receipt {
   anchor: { seq: number; tx: string } | null;
 }
 
+// Test businesses' decision records are also on Walrus (apps/walrus); its page checks them without our server.
+const WALRUS_CHECK = "https://sendsure-walrus.0xpankaj.workers.dev/?q=";
+
 /** /receipt?tx=0x… A public receipt for one SendSure payment, from on-chain facts only. */
 export default function ReceiptPage() {
   const [r, setR] = useState<Receipt | null>(null);
@@ -100,8 +103,23 @@ export default function ReceiptPage() {
               </a>{" "}
               (block {r.block})
             </dd>
+            {r.tier !== "external" && (
+              <>
+                <dt>On Walrus</dt>
+                <dd>
+                  <a href={`${WALRUS_CHECK}${r.tx}`} target="_blank" rel="noopener">
+                    Check this payment against the agent&apos;s decision record on Walrus
+                  </a>
+                  <div className="hint">Runs in your browser against Arc, Sui and Walrus, not against SendSure.</div>
+                </dd>
+              </>
+            )}
           </dl>
-          <p className="hint">Invoice numbers and the agent&apos;s reasons are private to the payer and payee.</p>
+          <p className="hint">
+            {r.tier === "external"
+              ? "Invoice numbers and the agent's reasons are private to the payer and payee."
+              : "This is a test business, so the agent's full decision record (its reasons included) is public on Walrus."}
+          </p>
         </div>
       )}
     </>

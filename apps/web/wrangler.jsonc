@@ -3,7 +3,7 @@
   //   build + deploy:  pnpm --filter @sendsure/web cf:deploy
   //   migrations:      npx wrangler d1 migrations apply sendsure --remote
   //   secrets (never in this file): RELAYER_PRIVATE_KEY, AGENT_PRIVATE_KEY, SESSION_SECRET, MESH_API_KEY,
-  //     ARC_RPC_URL, DEMO_ORG, DEMO_APPROVER_PRIVATE_KEY, DEMO_SECRET, CRON_SECRET
+  //     ARC_RPC_URL, DEMO_ORG, DEMO_APPROVER_PRIVATE_KEY, DEMO_SECRET, CRON_SECRET, WALRUS_SECRET
   "name": "sendsure",
   "main": "worker.ts",
   "compatibility_date": "2026-09-01",
@@ -12,6 +12,8 @@
   "observability": { "enabled": true },
   // Keeps the chain index fresh (worker.ts -> POST /api/indexer/tick).
   "triggers": { "crons": ["* * * * *"] },
+  // sendsure-walrus (apps/walrus): writes decisions to Walrus through Morse before the agent pays (lib/walrus.ts).
+  "services": [{ "binding": "WALRUS", "service": "sendsure-walrus" }],
   "d1_databases": [
     {
       "binding": "DB",

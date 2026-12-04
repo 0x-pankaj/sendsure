@@ -31,6 +31,7 @@ import { appendDecision, head } from "./decisionLog";
 import { PROVIDER, lastModel, modelConfigured, primaryModel, toolLoop, type ToolSpec, type ToolStep } from "./llm";
 import { agentWallet } from "./orgRelay";
 import { sendAndWait, serverClient } from "./relayer";
+import { publishDecisions, type WalrusReceipt } from "./walrus";
 
 export type Action = "pay" | "escalate" | "hold" | "close";
 const RANK: Record<Action, number> = { pay: 0, escalate: 1, hold: 2, close: 3 };
@@ -82,6 +83,8 @@ export interface RunDecision extends Decision {
   tx?: { hash: Hex; outcome: string } | null;
   /** Plan-only runs: what an outside executor (the Circle agent wallet) passes to settle(). */
   settle?: { claimHex: Hex; payeeSig: Hex };
+  /** Pay decisions: where the decision record was written on Walrus before paying (lib/walrus.ts). */
+  walrus?: WalrusReceipt;
   error?: string;
 }
 
@@ -522,8 +525,19 @@ export async function runAgent(
       seq: logged.seq,
     };
     const now = Math.floor(Date.now() / 1000);
-    if (final.action === "pay" && !opts.execute) d.settle = { claimHex: encodeClaim(item.claim), payeeSig: item.row.payee_sig };
-    if (final.action === "pay" && opts.execute) {
+    // No Walrus receipt, no payment: the record behind this decisionHash goes to Walrus (through Morse) first,
+    // so anyone can check the payment against it without us. If the write fails, nothing is paid and the next
+    // run tries again.
+    if (final.action === "pay") d.walrus = await publishDecisions(org, logged.seq);
+    const noReceipt =
+      d.walrus?.state === "error" ? `the decision could not be written to Walrus first (${d.walrus.error}). The next run tries again.` : null;
+    if (final.action === "pay" && !opts.execute) {
+      if (noReceipt) d.error = noReceipt;
+      else d.settle = { claimHex: encodeClaim(item.claim), payeeSig: item.row.payee_sig };
+    }
+    if (final.action === "pay" && opts.execute && noReceipt) {
+      d.error = noReceipt;
+    } else if (final.action === "pay" && opts.execute) {
       try {
         d.tx = await settleOnChain(org, item, logged.hash);
         await db.run(
@@ -571,6 +585,9 @@ export async function runAgent(
   if (opts.execute && decisions.length) {
     anchor = await anchorHead(db, org).catch(() => null);
   }
+  // The run's other decisions (escalations, holds) go to Walrus too; the sendsure-walrus cron retries misses.
+  const lastSeq = decisions[decisions.length - 1]?.seq;
+  if (lastSeq) await inBackground(publishDecisions(org, lastSeq));
   // Tell the org's people (their webhook, if set): a claim that newly needs a co-sign, and every payment.
   const notes: string[] = [];
   for (const d of decisions) {

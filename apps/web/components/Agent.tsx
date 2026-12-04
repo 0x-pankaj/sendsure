@@ -16,6 +16,7 @@ interface RunDecision {
   reason: string;
   decisionHash: Hex;
   tx?: { hash: Hex; outcome: string } | null;
+  walrus?: { state: string; entryId?: number | null; revisionId?: number; checkUrl?: string };
   error?: string;
 }
 
@@ -191,6 +192,15 @@ export function AgentPanel(props: { org: Address; signer: Signer; payeeName: (re
                           {d.tx && (
                             <div className="hint">
                               <a href={explorerTx(d.tx.hash)}>{d.tx.outcome} on Arc</a>
+                            </div>
+                          )}
+                          {d.walrus?.state === "published" && d.walrus.checkUrl && (
+                            <div className="hint">
+                              Decision record written to Walrus before paying (Morse
+                              {d.walrus.entryId != null ? ` entry ${d.walrus.entryId},` : ""} revision {d.walrus.revisionId}):{" "}
+                              <a href={d.walrus.checkUrl} target="_blank" rel="noopener">
+                                check it
+                              </a>
                             </div>
                           )}
                           {d.error && <div className="hint">Not paid: {d.error}</div>}
