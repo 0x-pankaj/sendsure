@@ -51,10 +51,10 @@ const finishSteps = () => STEPS.forEach((s) => $(`.step[data-step="${s}"]`).clas
 function eventLine(e: ArcEvent, r: RevisionCheck) {
   let when = "";
   if (e.name === "Settled" && r.writtenAtMs && e.timeMs) {
-    // Two chains' clocks: Sui checkpoint time against Arc block time. Within a few seconds is "the same moment".
+    // Two chains' clocks: Sui checkpoint time against Arc block time. Up to 5 s "late" is still the same moment.
     const d = e.timeMs - r.writtenAtMs;
     when =
-      d > 3000
+      d > 0
         ? ` <span class="ok">· decision on Walrus ${ago(d)} before this payment</span>`
         : d > -5000
           ? ` <span class="ok">· decision on Walrus at the same moment as this payment (the two chains' clocks differ by seconds)</span>`
