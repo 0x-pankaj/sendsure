@@ -1,29 +1,29 @@
 ; SendSure books: SendSure e2e sandbox org
-; Org 0x7b2e33Eecca377E9A379Ab1EB241aB504247E250 on Arc testnet. Treasury 0x2FAD8219d14AC5DC78579e8C2602A627cfA30575.
+; Org 0x4e025415985FDAf31BEcb31C4cF866e9A22F25a3 on Arc testnet. Treasury 0x88095E2E3Df046b15Bb0cb2A025507E176c9ed3c.
 ; Each payment carries its claim id, the agent's decision hash and its Arc transaction.
 ; Balances come from the chain; movements outside SendSure are computed from them, never guessed.
 option "title" "SendSure e2e sandbox org"
 option "operating_currency" "USDC"
 option "inferred_tolerance_default" "USDC:0.000001"
 
-2026-12-04 commodity USDC
+2026-12-06 commodity USDC
   name: "USDC on Arc testnet (6 decimals)"
 
-2026-12-04 open Assets:Arc:Treasury USDC
-2026-12-04 open Equity:Treasury-Other-Flows USDC
-2026-12-04 open Expenses:Contractors:Test-payee USDC
+2026-12-06 open Assets:Arc:Treasury USDC
+2026-12-06 open Equity:Treasury-Other-Flows USDC
+2026-12-06 open Expenses:Contractors:Test-payee USDC
 
-2026-12-04 * "Treasury" "Movements outside SendSure (deposits, gas, other transfers), from the chain balance"
+2026-12-06 * "Treasury" "Movements outside SendSure (deposits, gas, other transfers), from the chain balance"
   Assets:Arc:Treasury  0.698546 USDC
   Equity:Treasury-Other-Flows
 
-2026-12-04 * "Test payee" "INV-A"
-  arc-tx: "0x8af41f180914f25f4f10a338467e0642ad1b03f20612d2c315edf9c2d20d3058"
-  claim-id: "0x3f009cf0b3cb88791b38fd5be372da6c307548c4f39b50c3803e78de0b43a5d2"
-  decision-hash: "0xdbd6037744f5d37824a00cc3c317dec59230b060eef9b88d56f66e4a49ed1de6"
-  payout: "0xe8991EDc937A74E4e2EA012d503f4AF8190B23fe"
+2026-12-06 * "Test payee" "INV-A"
+  arc-tx: "0xbb100ab0b037060124562aad48ab17aef0d8c1a844db677db3455183aca676df"
+  claim-id: "0x66c92db1d88f1b89e856dfa51cdebcc7f4fc49d56224daea5022d50360eb2279"
+  decision-hash: "0xb325356fc5bcc5691c26156a728f0491cee62a61260702c5274b834dc71d38b2"
+  payout: "0xdB2fF84949a21685265dCdCA6250105428f61834"
   Expenses:Contractors:Test-payee  0.300000 USDC
   Assets:Arc:Treasury  -0.300000 USDC
 
-2026-12-05 balance Assets:Arc:Treasury  0.398546 ~ 0.000001 USDC
-  block: "75545873"
+2026-12-07 balance Assets:Arc:Treasury  0.398546 ~ 0.000001 USDC
+  block: "75873452"

@@ -10,8 +10,11 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const short = (s: string, n = 6) => (s.length > 2 * n + 2 ? `${s.slice(0, n + 2)}…${s.slice(-n)}` : s);
 const usdc = (raw: string | null) => (raw ? `${(Number(raw) / 1e6).toLocaleString(undefined, { maximumFractionDigits: 6 })} USDC` : "");
-const NAMES: Record<string, string> = { "0x40f9be667b39229be3e0f251135b7c57896fafed": "Northwind Studio (has Claude's notes)" };
-const FRESH_TX = "0xbad8b8b721ede711204b1c304cf1aea695fab43b9887826452712e1ca25dad4a";
+const NAMES: Record<string, string> = {
+  "0x4e025415985fdaf31becb31c4cf866e9a22f25a3": "Dec 6 test business (Claude caught a scam bill)",
+  "0x40f9be667b39229be3e0f251135b7c57896fafed": "Northwind Studio (Oct, backfilled)",
+};
+const FRESH_TX = "0xbb100ab0b037060124562aad48ab17aef0d8c1a844db677db3455183aca676df";
 /** Sealed-mode test business from the Dec 4 run of e2e:agent with SEALED=1 (one auditor). */
 const SEALED_ORG = "0x1e06090b67C51C51E6A8E498300F4FC9fE80d498";
 
@@ -264,8 +267,8 @@ async function init() {
     `# every business that published, with its revision count`,
     `morse --network testnet entry list -P ${MORSE.publicationId} -C ${MORSE.collection}`,
     ``,
-    `# a decision straight from Walrus: entry 4 (a test business), revision 1 = the decision behind its Dec 4 payment`,
-    `morse --network testnet entry read 4 1 -P ${MORSE.publicationId} -C ${MORSE.collection} --via-aggregator`,
+    `# a decision straight from Walrus: entry 9 (a test business), revision 1 = the decision behind its Dec 6 payment`,
+    `morse --network testnet entry read 9 1 -P ${MORSE.publicationId} -C ${MORSE.collection} --via-aggregator`,
   ].join("\n");
   $("#pub").innerHTML = `Morse publication <a href="${links.suiObject(MORSE.publicationId)}" target="_blank" rel="noopener">${short(MORSE.publicationId)}</a> ("${MORSE.slug}")`;
   $("#form").addEventListener("submit", (e) => {
@@ -284,7 +287,7 @@ async function init() {
     };
     ex.appendChild(b);
   };
-  add("A 0.3 USDC payment from Dec 4", FRESH_TX);
+  add("A payment Claude reviewed (Dec 6)", FRESH_TX);
   add("A sealed business (private records)", SEALED_ORG);
   const q = new URLSearchParams(location.search).get("q");
   if (q) {

@@ -1,57 +1,57 @@
 {
   "note": "First-party end-to-end agent run with throwaway keys on a SANDBOX org. Not traction.",
-  "ranAtUnix": 1796376550,
+  "ranAtUnix": 1796542569,
   "base": "https://sendsure.0xpankaj.workers.dev",
-  "org": "0x7b2e33Eecca377E9A379Ab1EB241aB504247E250",
-  "payee": "0xe8991EDc937A74E4e2EA012d503f4AF8190B23fe",
-  "planner": "rules",
+  "org": "0x4e025415985FDAf31BEcb31C4cF866e9A22F25a3",
+  "payee": "0xdB2fF84949a21685265dCdCA6250105428f61834",
+  "planner": "rules + claude-opus-5-5 via Anthropic API",
   "runs": [
     {
       "invoice": "INV-A",
       "action": "escalate",
-      "reason": "First payment to a new or changed address needs a human co-sign. Co-sign it in SendSure to pay it."
+      "reason": "This is the first payment to a new or changed payout address, so a person has to co-sign it. Also, the description says the work was done in September, but the claim lists Nov 22 to Dec 6, so please check which is right."
     },
     {
       "invoice": "INV-A",
       "action": "pay",
-      "tx": "https://explorer.testnet.arc.io/tx/0x8af41f180914f25f4f10a338467e0642ad1b03f20612d2c315edf9c2d20d3058",
-      "decisionHash": "0xdbd6037744f5d37824a00cc3c317dec59230b060eef9b88d56f66e4a49ed1de6"
+      "tx": "https://explorer.testnet.arc.io/tx/0xbb100ab0b037060124562aad48ab17aef0d8c1a844db677db3455183aca676df",
+      "decisionHash": "0xb325356fc5bcc5691c26156a728f0491cee62a61260702c5274b834dc71d38b2"
     },
     {
       "invoice": "INV-B",
       "action": "escalate",
-      "reason": "Held for a person: same amount as another claim from this payee in the last 60 days; the work period overlaps another claim from this payee; the description asks to change payment details, or to hurry."
+      "reason": "The invoice asks for urgent payment to a new wallet, which is a common scam pattern. It also matches the amount and dates of another recent claim from this payee, so it may be billing the same work twice."
     }
   ],
-  "cosign": "https://explorer.testnet.arc.io/tx/0x331b53dcd0e75781284b039870adef5ef2a0230dbcec3f6ac9bf7db5d887c75d",
-  "anchor": "https://explorer.testnet.arc.io/tx/0xc330a06ddfb87dc909b2383b2da990225e690868a28d0a5a2b51ab4718eab22f",
+  "cosign": "https://explorer.testnet.arc.io/tx/0x22aa28f80cc82f1490debcf7eeee4509458ec1c2a1b5939ff805cb425af85483",
+  "anchor": "https://explorer.testnet.arc.io/tx/0xc165bd3b28305e1fe8ccca1af7cc1d4c262cea5b3c00b60625333e88864b7d21",
   "logIntact": true,
   "replay": {
     "chainIntact": true,
     "signatureOk": true,
     "checkAtBlock": {
-      "block": 75545749,
+      "block": 75873312,
       "outcome": "PAYABLE",
       "reason": "NONE",
       "matches": true
     },
     "payment": {
-      "tx": "0x8af41f180914f25f4f10a338467e0642ad1b03f20612d2c315edf9c2d20d3058",
+      "tx": "0xbb100ab0b037060124562aad48ab17aef0d8c1a844db677db3455183aca676df",
       "event": "Settled",
       "carriesDecisionHash": true
     }
   },
   "checks": {
-    "passed": 15,
-    "total": 15,
+    "passed": 16,
+    "total": 16,
     "list": [
       {
         "ok": true,
-        "what": "org 0x7b2e33Eecca377E9A379Ab1EB241aB504247E250 created, funded, budgeted; payee bound"
+        "what": "org 0x4e025415985FDAf31BEcb31C4cF866e9A22F25a3 created, funded, budgeted; payee bound"
       },
       {
         "ok": true,
-        "what": "run #1: INV-A escalate (First payment to a new or changed address needs a human co-sign. Co-sign it in SendSure to pay it.)"
+        "what": "run #1: INV-A escalate (This is the first payment to a new or changed payout address, so a person has to co-sign it. Also, the description says the work was done in September, but the claim lists Nov 22 to Dec 6, so please check which is right.)"
       },
       {
         "ok": true,
@@ -71,11 +71,15 @@
       },
       {
         "ok": true,
-        "what": "the payment verifies against Walrus without SendSure: decision #2 on Morse entry 6, chain intact"
+        "what": "the payment verifies against Walrus without SendSure: decision #2 on Morse entry 9, chain intact"
       },
       {
         "ok": true,
-        "what": "run #3: INV-B passes the contract but the agent says escalate (Held for a person: same amount as another claim from this payee in the last 60 days; the work period overlaps another claim from this payee; the description asks to change payment details, or to hurry.)"
+        "what": "run #3: INV-B passes the contract but the agent says escalate (The invoice asks for urgent payment to a new wallet, which is a common scam pattern. It also matches the amount and dates of another recent claim from this payee, so it may be billing the same work twice.)"
+      },
+      {
+        "ok": true,
+        "what": "the model reviewed run #3 (rules + claude-opus-5-5 via Anthropic API): escalate: The invoice asks for urgent payment to a new wallet, which is a common scam pattern. It also matches the amount and dates of another recent claim from this payee, so it may be billing the same work twice."
       },
       {
         "ok": true,
@@ -83,7 +87,7 @@
       },
       {
         "ok": true,
-        "what": "replay of decision #2: chain ok, payee signature ok, check() at block 75545749 = PAYABLE, payment event carries its hash, anchor #2 matches"
+        "what": "replay of decision #2: chain ok, payee signature ok, check() at block 75873312 = PAYABLE, payment event carries its hash, anchor #2 matches"
       },
       {
         "ok": true,

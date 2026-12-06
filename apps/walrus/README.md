@@ -9,9 +9,9 @@ passes to `Mandate.settle()` on Arc. Until now those records lived only in SendS
 Now the agent writes each decision to **Walrus through Morse before it pays**, and anyone can check a payment
 on Arc against it, in a browser, with no SendSure server:
 
-**Verifier:** https://sendsure-walrus.0xpankaj.workers.dev. Start with the Dec 4 payment
-[`0xbad8b8b7…`](https://sendsure-walrus.0xpankaj.workers.dev/?q=0xbad8b8b721ede711204b1c304cf1aea695fab43b9887826452712e1ca25dad4a)
-(0.3 USDC; its decision went to Walrus 2 s before the money moved), then press **change one byte** on a card.
+**Verifier:** https://sendsure-walrus.0xpankaj.workers.dev. Start with the Dec 6 payment
+[`0xbb100ab0…`](https://sendsure-walrus.0xpankaj.workers.dev/?q=0xbb100ab0b037060124562aad48ab17aef0d8c1a844db677db3455183aca676df)
+(0.3 USDC from a business Claude reviewed; on its next bill Claude caught "urgent payment to a new wallet"), then press **change one byte** on a card.
 
 | | |
 |---|---|
@@ -113,10 +113,10 @@ can't write receipts, so it pays nothing.)
 ```bash
 # no key, no account: read a decision with the stock Morse CLI
 morse --network testnet entry list -P 0x46c010e936864202b3c1b698e2c7be6830c0e0a851941f6dbea59142806d7c2c -C decisions
-morse --network testnet entry read 4 1 -P 0x46c010e936864202b3c1b698e2c7be6830c0e0a851941f6dbea59142806d7c2c -C decisions --via-aggregator
+morse --network testnet entry read 9 1 -P 0x46c010e936864202b3c1b698e2c7be6830c0e0a851941f6dbea59142806d7c2c -C decisions --via-aggregator
 
 # check a payment or a whole business from a terminal
-pnpm --filter @sendsure/walrus verify 0xbad8b8b721ede711204b1c304cf1aea695fab43b9887826452712e1ca25dad4a
+pnpm --filter @sendsure/walrus verify 0xbb100ab0b037060124562aad48ab17aef0d8c1a844db677db3455183aca676df
 pnpm --filter @sendsure/walrus verify:org --all
 pnpm --filter @sendsure/walrus test
 ```
