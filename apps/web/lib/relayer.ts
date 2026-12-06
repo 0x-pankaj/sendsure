@@ -4,6 +4,7 @@ import {
   ContractFunctionRevertedError,
   createPublicClient,
   createWalletClient,
+  fallback,
   formatEther,
   getAddress,
   http,
@@ -43,7 +44,17 @@ export class RelayError extends Error {
 }
 
 const registry = deployment.payeeRegistry as Address;
-const transport = http(process.env.ARC_RPC_URL || undefined);
+/**
+ * Arc's public RPC rate-limits Cloudflare's shared IPs: viem then throws LimitExceededRpcError (-32005, "Request
+ * exceeds defined limit"), which on Dec 6 stopped autopilot's checks. With ARC_RPC_URL_FALLBACK set (the
+ * arc-canteen RPC), such a call goes to the fallback instead; reverts still throw (viem's fallback rules).
+ */
+export function arcTransport() {
+  const primary = http(process.env.ARC_RPC_URL || undefined);
+  const backup = process.env.ARC_RPC_URL_FALLBACK;
+  return backup ? fallback([primary, http(backup)]) : primary;
+}
+const transport = arcTransport();
 export const serverClient = createPublicClient({ chain: arcTestnet, transport });
 
 let walletClient: ReturnType<typeof makeWallet> | undefined;

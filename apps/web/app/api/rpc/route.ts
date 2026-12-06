@@ -32,12 +32,16 @@ export async function POST(req: Request) {
     if (calls.length < 1 || calls.length > 20 || !calls.every((c) => ALLOWED.has((c as { method?: string } | null)?.method ?? ""))) {
       return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32601, message: "Method not allowed." } }, { status: 400 });
     }
-    const res = await fetch(process.env.ARC_RPC_URL || "https://rpc.testnet.arc.io", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    return new Response(await res.text(), { status: res.status, headers: { "content-type": "application/json" } });
+    const send = (url: string) => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    let res = await send(process.env.ARC_RPC_URL || "https://rpc.testnet.arc.io");
+    let text = await res.text();
+    // Arc's public RPC rate-limits Cloudflare's IPs (HTTP 429 or JSON-RPC -32005): retry on the fallback RPC.
+    const backup = process.env.ARC_RPC_URL_FALLBACK;
+    if (backup && (res.status === 429 || text.includes("-32005"))) {
+      res = await send(backup);
+      text = await res.text();
+    }
+    return new Response(text, { status: res.status, headers: { "content-type": "application/json" } });
   } catch (err) {
     const status = err instanceof RelayError ? err.status : 502;
     return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32603, message: "Arc testnet is not reachable." } }, { status });
