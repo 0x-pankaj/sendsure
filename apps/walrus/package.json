@@ -12,7 +12,8 @@
     "backfill": "tsx scripts/backfill.ts",
     "test": "vitest run",
     "audit": "tsx scripts/audit.ts",
-    "sealed": "tsx scripts/sealed-business.ts"
+    "sealed": "tsx scripts/sealed-business.ts",
+    "health": "tsx scripts/health.ts"
   },
   "dependencies": {
     "@arcadiasystems/morse-sdk": "0.12.0",
