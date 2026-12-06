@@ -1,5 +1,5 @@
 import { limitIp } from "../../../lib/http";
-import { RelayError } from "../../../lib/relayer";
+import { RelayError, arcRpcUrls } from "../../../lib/relayer";
 
 export const dynamic = "force-dynamic";
 
@@ -33,14 +33,16 @@ export async function POST(req: Request) {
       return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32601, message: "Method not allowed." } }, { status: 400 });
     }
     const send = (url: string) => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    let res = await send(process.env.ARC_RPC_URL || "https://rpc.testnet.arc.io");
-    let text = await res.text();
-    // Arc's public RPC rate-limits Cloudflare's IPs (HTTP 429 or JSON-RPC -32005): retry on the fallback RPC.
-    const backup = process.env.ARC_RPC_URL_FALLBACK;
-    if (backup && (res.status === 429 || text.includes("-32005"))) {
-      res = await send(backup);
+    // Arc's public RPC rate-limits Cloudflare's IPs (HTTP 429 or JSON-RPC -32005): try the provider RPCs in turn.
+    let res: Response | null = null;
+    let text = "";
+    for (const url of arcRpcUrls()) {
+      res = await send(url).catch(() => null);
+      if (!res) continue;
       text = await res.text();
+      if (res.status !== 429 && !text.includes("-32005")) break;
     }
+    if (!res) throw new RelayError(502, "Arc testnet is not reachable.", "UNAVAILABLE");
     return new Response(text, { status: res.status, headers: { "content-type": "application/json" } });
   } catch (err) {
     const status = err instanceof RelayError ? err.status : 502;

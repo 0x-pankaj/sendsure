@@ -46,13 +46,18 @@ export class RelayError extends Error {
 const registry = deployment.payeeRegistry as Address;
 /**
  * Arc's public RPC rate-limits Cloudflare's shared IPs: viem then throws LimitExceededRpcError (-32005, "Request
- * exceeds defined limit"), which on Dec 6 stopped autopilot's checks. With ARC_RPC_URL_FALLBACK set (the
- * arc-canteen RPC), such a call goes to the fallback instead; reverts still throw (viem's fallback rules).
+ * exceeds defined limit"), which on Dec 6 stopped autopilot's checks. So the server tries Arc's provider RPCs (listed
+ * in Arc's docs, all at the chain head when checked on Dec 6) after it. A node that lacks a just-mined block answers
+ * "block not found" and the call moves on too; reverts still throw (viem's fallback rules). ARC_RPC_URL_FALLBACK
+ * (comma-separated) overrides the list. Not the arc-canteen RPC: on Dec 6 it was stuck ~396k blocks behind.
  */
+export const ARC_FALLBACK_RPCS = ["https://rpc.blockdaemon.testnet.arc.io", "https://rpc.quicknode.testnet.arc.io", "https://rpc.drpc.testnet.arc.io"];
+export const arcRpcUrls = (): string[] => [
+  process.env.ARC_RPC_URL || "https://rpc.testnet.arc.io",
+  ...(process.env.ARC_RPC_URL_FALLBACK ? process.env.ARC_RPC_URL_FALLBACK.split(",").map((u) => u.trim()).filter(Boolean) : ARC_FALLBACK_RPCS),
+];
 export function arcTransport() {
-  const primary = http(process.env.ARC_RPC_URL || undefined);
-  const backup = process.env.ARC_RPC_URL_FALLBACK;
-  return backup ? fallback([primary, http(backup)]) : primary;
+  return fallback(arcRpcUrls().map((u) => http(u, { retryCount: 1 })));
 }
 const transport = arcTransport();
 export const serverClient = createPublicClient({ chain: arcTestnet, transport });
