@@ -32,8 +32,22 @@ export const MORSE = {
     "https://walrus-testnet-publisher.nodes.guru",
     "https://walrus-testnet-publisher.chainbase.online",
     "https://walrus-testnet-publisher.redundex.com",
+    "https://walrus-testnet-publisher.rpc101.org",
+    "https://publisher.walrus.banansen.dev",
+    "https://testnet-publisher.walrus.graphyte.dev",
   ],
   aggregatorUrl: "https://aggregator.walrus-testnet.walrus.space",
+  /** Reads fall back across these (all served our records with CORS on Dec 6). A record is re-hashed against Arc,
+   *  so an aggregator that returns the wrong bytes can only turn a check red, never green. */
+  aggregatorUrls: [
+    "https://aggregator.walrus-testnet.walrus.space",
+    "https://walrus-testnet-aggregator.nodes.guru",
+    "https://walrus-testnet-aggregator.stakely.io",
+    "https://walrus-testnet-aggregator.chainbase.online",
+    "https://walrus-testnet-aggregator.rpc101.org",
+    "https://aggregator.walrus.banansen.dev",
+    "https://testnet-aggregator.walrus.graphyte.dev",
+  ],
   suiRpcUrl: "https://fullnode.testnet.sui.io:443",
 };
 

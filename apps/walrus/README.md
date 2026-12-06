@@ -51,6 +51,15 @@ before the agent sends `settle()`, or hands the owner's browser a settle call, t
 Walrus. If the write fails, nothing is paid and the next run tries again. The money still moves only if the Arc
 contract's rules pass. Walrus makes the agent's reasoning public and checkable; it does not decide.
 
+**Where this rule lives, honestly:** in SendSure's agent, not in the Mandate on Arc. The Mandate can't see Walrus, so
+any key the business authorized can still call `settle()` directly. What makes that visible is the verifier: a
+payment whose decision hash is on no Walrus record is an **orphan**, and the business stops verifying.
+[`scripts/walrus-orphan-demo.ts`](../../scripts/walrus-orphan-demo.ts) does it for real on a fresh sandbox business
+([result](../../deployments/walrus-orphan-demo.json)): one normal decision on Walrus (verified), then the agent key
+pays 0.1 USDC straight through the Mandate with a hash in no log, and the verifier answers **NOT verified: a payment
+on Arc carries a hash that matches no decision on Walrus**. It's the "payment sent around SendSure" example on the
+page.
+
 Sandbox and first-party test businesses are published in the clear, because Walrus is public and a record carries
 payout addresses, amounts and the model's reasoning. A real business can opt into **sealed mode** instead (below);
 any other business is skipped and pays as before.

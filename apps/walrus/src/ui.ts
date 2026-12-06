@@ -13,10 +13,13 @@ const usdc = (raw: string | null) => (raw ? `${(Number(raw) / 1e6).toLocaleStrin
 const NAMES: Record<string, string> = {
   "0x4e025415985fdaf31becb31c4cf866e9a22f25a3": "Dec 6 test business (Claude caught a scam bill)",
   "0x40f9be667b39229be3e0f251135b7c57896fafed": "Northwind Studio (Oct, backfilled)",
+  "0xb2c01e3bd1ec92d7067b41b448759f00cba59dd8": "A payment sent around SendSure (caught)",
 };
 const FRESH_TX = "0xbb100ab0b037060124562aad48ab17aef0d8c1a844db677db3455183aca676df";
 /** Sealed-mode test business from the Dec 4 run of e2e:agent with SEALED=1 (one auditor). */
 const SEALED_ORG = "0x1e06090b67C51C51E6A8E498300F4FC9fE80d498";
+/** scripts/walrus-orphan-demo.ts: an authorized key called settle() directly, with a hash in no log. */
+const ORPHAN_ORG = "0xB2C01E3BD1Ec92D7067b41b448759f00CBA59Dd8";
 
 function ago(ms: number) {
   const s = Math.round(Math.abs(ms) / 1000);
@@ -288,6 +291,7 @@ async function init() {
     ex.appendChild(b);
   };
   add("A payment Claude reviewed (Dec 6)", FRESH_TX);
+  add("A payment sent around SendSure: caught", ORPHAN_ORG);
   add("A sealed business (private records)", SEALED_ORG);
   const q = new URLSearchParams(location.search).get("q");
   if (q) {

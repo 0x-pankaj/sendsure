@@ -49,11 +49,31 @@ export class GapError extends Error {
 const sameOrg = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Retries an aggregator read on the other aggregators when one fails or errors. */
+function aggregatorFallback(base: typeof fetch): typeof fetch {
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (!url.startsWith(MORSE.aggregatorUrl)) return base(input, init);
+    let last: unknown = null;
+    for (const host of MORSE.aggregatorUrls) {
+      try {
+        const r = await base(url.replace(MORSE.aggregatorUrl, host), init);
+        if (r.ok) return r;
+        last = r;
+      } catch (err) {
+        last = err;
+      }
+    }
+    if (last instanceof Response) return last;
+    throw last;
+  }) as typeof fetch;
+}
+
 export function morseClients(fetchImpl: typeof fetch = (...a) => fetch(...a)) {
   // Workers throw "Illegal invocation" if the global fetch is called detached from globalThis, so always wrap it.
   const client = new SuiGrpcClient({ network: MORSE.network, baseUrl: MORSE.suiRpcUrl });
   const reader = RpcPublicationReader.fromMorseConfig(morse, client);
-  const blobs = HttpAggregatorReadAdapter.fromMorseConfig(morse, client, { fetch: fetchImpl } as never);
+  const blobs = HttpAggregatorReadAdapter.fromMorseConfig(morse, client, { fetch: aggregatorFallback(fetchImpl) } as never);
   return { client, reader, blobs };
 }
 

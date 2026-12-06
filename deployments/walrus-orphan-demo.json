@@ -1,0 +1,37 @@
+{
+  "note": "A payment sent around SendSure (settle() called directly by an authorized key, no decision on Walrus) is caught by the Walrus verifier. SANDBOX business, throwaway keys. Not traction.",
+  "ranAtUnix": 1796556038,
+  "base": "https://sendsure.0xpankaj.workers.dev",
+  "org": "0xB2C01E3BD1Ec92D7067b41b448759f00CBA59Dd8",
+  "bypassTx": "https://explorer.testnet.arc.io/tx/0xe9745f6a8aa9fefe01c406941b0626b0232d68deeeddabf9c45f163ed3f6d2ab",
+  "verifier": "https://sendsure-walrus.0xpankaj.workers.dev/?q=0xB2C01E3BD1Ec92D7067b41b448759f00CBA59Dd8",
+  "problems": [
+    "A payment on Arc (tx 0xe9745f6a…) carries a hash that matches no decision on Walrus."
+  ],
+  "checks": {
+    "passed": 5,
+    "total": 5,
+    "list": [
+      {
+        "ok": true,
+        "what": "sandbox business 0xB2C01E3BD1Ec92D7067b41b448759f00CBA59Dd8 created, funded, budgeted; payee bound"
+      },
+      {
+        "ok": true,
+        "what": "agent run: escalate (This is the first payment to a new or changed payout address, so a person must c), decision 1 logged"
+      },
+      {
+        "ok": true,
+        "what": "before the bypass: verified on Walrus (1 decision(s), anchor #1 = decision 1)"
+      },
+      {
+        "ok": true,
+        "what": "bypass payment on Arc: Settled 0.1 USDC with a decision hash in no log (https://explorer.testnet.arc.io/tx/0xe9745f6a8aa9fefe01c406941b0626b0232d68deeeddabf9c45f163ed3f6d2ab)"
+      },
+      {
+        "ok": true,
+        "what": "after the bypass: NOT verified, the payment is an orphan: A payment on Arc (tx 0xe9745f6a…) carries a hash that matches no decision on Walrus."
+      }
+    ]
+  }
+}
