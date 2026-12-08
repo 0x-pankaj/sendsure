@@ -70,17 +70,54 @@ function toArcEvents(logs: Log[]): ArcEvent[] {
 }
 
 /**
- * A Walrus Blob object's content id (from its BCS bytes) and when it was registered on Morse: the checkpoint time
- * of the object's last transaction. A later change to the object (say, extending storage) only moves that time
- * later, so "written before the payment" can never pass wrongly.
+ * The Walrus Blob objects behind a business's revisions, 50 per Sui call: each one's content id (from its BCS
+ * bytes) and the digest of its last transaction.
  */
-async function blobInfo(client: ReturnType<typeof morseClients>["client"], objectId: string) {
-  const o = await client.core.getObject({ objectId, include: { content: true, previousTransaction: true } });
-  const b = o.object.content as Uint8Array | undefined;
-  const prev = o.object.previousTransaction ?? null;
-  const t = prev ? await client.core.getTransaction({ digest: prev }).catch(() => null) : null;
-  const tx = t && "Transaction" in t ? (t as { Transaction: { timestampMs: number | null } }).Transaction : null;
-  return { blobId: b && b.length >= 68 ? blobIdOf(b) : null, writtenTx: prev, writtenAtMs: tx?.timestampMs ?? null };
+async function blobMeta(client: ReturnType<typeof morseClients>["client"], objectIds: string[]) {
+  const out = new Map<string, { blobId: string | null; writtenTx: string | null }>();
+  const chunks: string[][] = [];
+  for (let i = 0; i < objectIds.length; i += 50) chunks.push(objectIds.slice(i, i + 50));
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      const res = await retry(() => client.core.getObjects({ objectIds: chunk, include: { content: true, previousTransaction: true } }));
+      for (const o of res.objects) {
+        if (o instanceof Error) continue;
+        const b = o.content as Uint8Array | undefined;
+        out.set(o.objectId, { blobId: b && b.length >= 68 ? blobIdOf(b) : null, writtenTx: o.previousTransaction ?? null });
+      }
+    }),
+  );
+  return out;
+}
+
+/** A blob's bytes from the public aggregators, starting at a different one each time to spread the load. */
+async function fetchBlob(blobId: string, start: number): Promise<Uint8Array> {
+  let last: unknown = new Error("no aggregator");
+  for (let k = 0; k < MORSE.aggregatorUrls.length; k++) {
+    const host = MORSE.aggregatorUrls[(start + k) % MORSE.aggregatorUrls.length]!;
+    try {
+      const r = await fetch(`${host}/v1/blobs/${blobId}`);
+      if (r.ok) return new Uint8Array(await r.arrayBuffer());
+      last = new Error(`${new URL(host).host} answered ${r.status}`);
+    } catch (err) {
+      last = err;
+    }
+  }
+  throw last;
+}
+
+/**
+ * When revisions were registered on Morse: the checkpoint time of each Blob object's last transaction. A later
+ * change to the object (say, extending storage) only moves that time later, so "written before the payment" can
+ * never pass wrongly. One Sui read each, so it is asked only for the revisions that have a payment.
+ */
+async function stampRevisions(client: ReturnType<typeof morseClients>["client"], revisions: RevisionCheck[]) {
+  await mapLimit(revisions, 4, async (r) => {
+    if (!r.writtenTx || r.writtenAtMs != null) return;
+    const t = await retry(() => client.core.getTransaction({ digest: r.writtenTx! })).catch(() => null);
+    const tx = t && "Transaction" in t ? (t as { Transaction: { timestampMs: number | null } }).Transaction : null;
+    r.writtenAtMs = tx?.timestampMs ?? null;
+  });
 }
 
 function blobIdOf(b: Uint8Array) {
@@ -117,42 +154,51 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R
   return out;
 }
 
-/** Every business that has published to Morse: entry id, name (its Mandate address) and revision count. */
-export async function listBusinesses(c = morseClients()) {
-  const out: { entryId: number; org: string; decisions: number }[] = [];
-  for await (const e of c.reader.scanEntries(MORSE.publicationId, MORSE.collection)) out.push({ entryId: e.id, org: e.name, decisions: e.revisions.length });
-  return out;
+let entriesCache: { at: number; entries: Promise<Entry[]> } | null = null;
+/**
+ * Every entry of the decisions collection (one Sui table scan). `maxAgeMs` lets the page reuse the scan it made
+ * for its list of businesses; everything else reads fresh.
+ */
+function allEntries(c: ReturnType<typeof morseClients>, maxAgeMs = 0): Promise<Entry[]> {
+  if (entriesCache && Date.now() - entriesCache.at <= maxAgeMs) return entriesCache.entries;
+  const entries = (async () => {
+    const out: Entry[] = [];
+    for await (const e of c.reader.scanEntries(MORSE.publicationId, MORSE.collection)) out.push(e);
+    return out;
+  })();
+  entries.catch(() => (entriesCache = null));
+  entriesCache = { at: Date.now(), entries };
+  return entries;
 }
 
-export async function loadOrgLog(org: string, c = morseClients(), onProgress?: Progress): Promise<OrgLog> {
+/** Every business that has published to Morse: entry id, name (its Mandate address) and revision count. */
+export async function listBusinesses(c = morseClients()) {
+  return (await allEntries(c)).map((e) => ({ entryId: e.id, org: e.name, decisions: e.revisions.length }));
+}
+
+export async function loadOrgLog(org: string, c = morseClients(), onProgress?: Progress, entriesMaxAgeMs = 0): Promise<OrgLog> {
   onProgress?.("sui", `Looking up ${org} in Morse publication "${MORSE.slug}" on Sui`);
-  let entry: Entry | null = null;
-  for await (const e of c.reader.scanEntries(MORSE.publicationId, MORSE.collection)) {
-    if (e.name.toLowerCase() === org.toLowerCase()) {
-      entry = e;
-      break;
-    }
-  }
+  const entry = (await allEntries(c, entriesMaxAgeMs)).find((e) => e.name.toLowerCase() === org.toLowerCase()) ?? null;
   if (!entry) {
     onProgress?.("sui", "This business has no entry on Morse");
     return { org, entryId: null, revisions: [], intact: false };
   }
   onProgress?.("sui", `Entry #${entry.id}: ${entry.revisions.length} revisions`);
+  const objectIds = entry.revisions.flatMap((r) => (r.blobRef.kind === "blob" ? [String(r.blobRef.blobObjectId)] : []));
+  const meta = await blobMeta(c.client, objectIds).catch(() => new Map<string, { blobId: string | null; writtenTx: string | null }>());
   let done = 0;
-  const raw = await mapLimit([...entry.revisions], 4, async (rev): Promise<RevisionCheck> => {
-    const blobObjectId = rev.blobRef.kind === "blob" ? String(rev.blobRef.blobObjectId) : `quilt:${String(rev.blobRef.patchId)}`;
-    const base = { revisionId: rev.id, blobObjectId, author: rev.author, linked: false, seq: null, hash: null, record: null };
+  const raw = await mapLimit([...entry.revisions], 12, async (rev): Promise<RevisionCheck> => {
     const objectId = rev.blobRef.kind === "blob" ? String(rev.blobRef.blobObjectId) : null;
+    const m = objectId ? meta.get(objectId) : undefined;
+    const base = { revisionId: rev.id, blobObjectId: objectId ?? `quilt:${String((rev.blobRef as { patchId?: unknown }).patchId)}`, author: rev.author, linked: false, seq: null, hash: null, record: null, blobId: m?.blobId ?? null, writtenTx: m?.writtenTx ?? null, writtenAtMs: null };
     try {
-      const [bytes, info] = await Promise.all([
-        retry(() => c.blobs.readBlobRef(rev.blobRef)),
-        objectId ? retry(() => blobInfo(c.client, objectId)).catch(() => null) : null,
-      ]);
+      // By blob id straight from an aggregator when the batch read gave one; otherwise through the SDK (one Sui read).
+      const bytes = m?.blobId ? await retry(() => fetchBlob(m.blobId!, rev.id)) : await retry(() => c.blobs.readBlobRef(rev.blobRef));
       onProgress?.("walrus", `Downloaded ${++done} of ${entry.revisions.length} records`);
-      return { ...base, blobId: info?.blobId ?? null, writtenTx: info?.writtenTx ?? null, writtenAtMs: info?.writtenAtMs ?? null, raw: new TextDecoder().decode(bytes) };
+      return { ...base, raw: new TextDecoder().decode(bytes) };
     } catch (err) {
       onProgress?.("walrus", `Downloaded ${++done} of ${entry.revisions.length} records`);
-      return { ...base, blobId: null, raw: null, error: `could not be downloaded: ${String(err).slice(0, 160)}` };
+      return { ...base, raw: null, error: `could not be downloaded: ${String(err).slice(0, 160)}` };
     }
   });
   const linked = linkRevisions(org, raw);
@@ -163,15 +209,23 @@ export async function loadOrgLog(org: string, c = morseClients(), onProgress?: P
 /** Every Mandate event of a business, from Arc's explorer (all logs of the address, newest first, paged). */
 async function explorerEvents(org: string): Promise<ArcEvent[]> {
   const logs: Log[] = [];
+  const times = new Map<string, number>();
+  const done = () =>
+    toArcEvents(logs).map((e) => {
+      const t = times.get(e.block);
+      return t ? { ...e, timeMs: t } : e;
+    });
   let params = "";
   for (let page = 0; page < 60; page++) {
     const r = await fetch(`${EXPLORER}/api/v2/addresses/${org}/logs${params}`);
     if (!r.ok) throw new Error(`explorer ${r.status}`);
     const d = (await r.json()) as {
-      items: { topics: (string | null)[]; data: string; block_number: number; transaction_hash: string; index: number; block_hash: string }[];
+      items: { topics: (string | null)[]; data: string; block_number: number; transaction_hash: string; index: number; block_hash: string; block_timestamp?: string }[];
       next_page_params: Record<string, string | number> | null;
     };
     for (const it of d.items) {
+      const t = it.block_timestamp ? Date.parse(it.block_timestamp) : NaN;
+      if (Number.isFinite(t)) times.set(String(it.block_number), t);
       logs.push({
         address: org as Address,
         topics: it.topics.filter((t): t is string => !!t) as [Hex, ...Hex[]],
@@ -184,7 +238,7 @@ async function explorerEvents(org: string): Promise<ArcEvent[]> {
         removed: false,
       });
     }
-    if (!d.next_page_params) return toArcEvents(logs);
+    if (!d.next_page_params) return done();
     params = `?${new URLSearchParams(Object.entries(d.next_page_params).map(([k, v]) => [k, String(v)])).toString()}`;
   }
   throw new Error("explorer: too many pages");
@@ -197,7 +251,7 @@ async function explorerEvents(org: string): Promise<ArcEvent[]> {
 async function blockEvents(org: string, revisions: RevisionCheck[], arc: ReturnType<typeof arcClient>, tailFrom: bigint | null, tailOnly: boolean, span = 3000n): Promise<ArcEvent[]> {
   const latest = await arc.getBlockNumber();
   const tail = (() => {
-    const floor = latest > 50_000n ? latest - 50_000n : 0n;
+    const floor = latest > 30_000n ? latest - 30_000n : 0n; // about 3.5 hours of Arc blocks
     const from = tailFrom !== null && tailFrom > floor ? tailFrom : floor;
     return [from, latest] as [bigint, bigint];
   })();
@@ -216,20 +270,15 @@ async function blockEvents(org: string, revisions: RevisionCheck[], arc: ReturnT
     if (last && from <= last[1]) last[1] = end > last[1] ? end : last[1];
     else windows.push([from, end]);
   }
-  const out: ArcEvent[] = [];
-  for (const [from, to] of windows) {
-    for (let a = from; a <= to; a += 9_999n) {
-      const b = a + 9_998n > to ? to : a + 9_998n;
-      out.push(...toArcEvents(await arc.getLogs({ address: org as Address, fromBlock: a, toBlock: b })));
-    }
-  }
-  return out;
+  const chunks: [bigint, bigint][] = [];
+  for (const [from, to] of windows) for (let a = from; a <= to; a += 9_999n) chunks.push([a, a + 9_998n > to ? to : a + 9_998n]);
+  const got = await mapLimit(chunks, 4, ([a, b]) => arc.getLogs({ address: org as Address, fromBlock: a, toBlock: b }).then(toArcEvents));
+  return got.flat();
 }
 
 /** Everything Arc has for a business: its Mandate events and the log head last anchored on it. */
-export async function readArcEvidence(org: string, revisions: RevisionCheck[], opts: { arcRpcUrl?: string; onProgress?: Progress } = {}) {
+export async function readArcEvidence(org: string, revisions: RevisionCheck[] | Promise<RevisionCheck[]>, opts: { arcRpcUrl?: string; onProgress?: Progress } = {}) {
   const arc = arcClient(opts.arcRpcUrl);
-  opts.onProgress?.("arc-events", "Reading every SendSure event of this business on Arc");
   let fromExplorer: ArcEvent[] | null = null;
   try {
     fromExplorer = await explorerEvents(org);
@@ -237,7 +286,8 @@ export async function readArcEvidence(org: string, revisions: RevisionCheck[], o
     fromExplorer = null;
   }
   const lastIndexed = fromExplorer?.length ? fromExplorer.reduce((m, e) => (BigInt(e.block) > m ? BigInt(e.block) : m), 0n) : null;
-  const fromRpc = await blockEvents(org, revisions, arc, lastIndexed, fromExplorer !== null);
+  // The decisions' own blocks are needed only when the explorer is down.
+  const fromRpc = await blockEvents(org, fromExplorer ? [] : await revisions, arc, lastIndexed, fromExplorer !== null);
   const seen = new Set<string>();
   const events = [...(fromExplorer ?? []), ...fromRpc].filter((e) => {
     const k = `${e.tx.toLowerCase()}:${e.name}:${e.hash.toLowerCase()}`;
@@ -245,11 +295,10 @@ export async function readArcEvidence(org: string, revisions: RevisionCheck[], o
   });
   const eventsFrom: OrgCheck["eventsFrom"] = fromExplorer ? "explorer+rpc" : "rpc";
   // Block times for payments, to tell a decision written before the money moved from a backfilled one.
-  const times = new Map<string, number | null>();
-  for (const e of events.filter((x) => x.name === "Settled")) {
-    if (!times.has(e.block)) times.set(e.block, await arc.getBlock({ blockNumber: BigInt(e.block) }).then((b) => Number(b.timestamp) * 1000).catch(() => null));
-    e.timeMs = times.get(e.block) ?? null;
-  }
+  // (The explorer gives them; only events read from the RPC need a block lookup.)
+  await mapLimit(events.filter((x) => x.name === "Settled" && x.timeMs == null), 4, async (e) => {
+    e.timeMs = await arc.getBlock({ blockNumber: BigInt(e.block) }).then((b) => Number(b.timestamp) * 1000).catch(() => null);
+  });
   const [seq, head] = await Promise.all([
     arc.readContract({ address: org as Address, abi: mandateAbi, functionName: "anchorSeq" }).catch(() => 0n),
     arc.readContract({ address: org as Address, abi: mandateAbi, functionName: "anchorHead" }).catch(() => null),
@@ -258,11 +307,19 @@ export async function readArcEvidence(org: string, revisions: RevisionCheck[], o
   return { events, eventsFrom, onchainAnchor };
 }
 
-/** A whole business: its chain on Walrus against everything Arc has for it. */
-export async function verifyOrg(org: string, opts: { arcRpcUrl?: string; onProgress?: Progress } = {}): Promise<OrgCheck> {
-  const log = await loadOrgLog(org, morseClients(), opts.onProgress);
-  const { events, eventsFrom, onchainAnchor } = await readArcEvidence(org, log.revisions, opts);
-  const a = analyze(org, log.revisions, events, onchainAnchor);
+/** A whole business: its chain on Walrus against everything Arc has for it. The two are read side by side. */
+export async function verifyOrg(org: string, opts: { arcRpcUrl?: string; onProgress?: Progress; entriesMaxAgeMs?: number } = {}): Promise<OrgCheck> {
+  const c = morseClients();
+  const logP = loadOrgLog(org, c, opts.onProgress, opts.entriesMaxAgeMs);
+  const [log, { events, eventsFrom, onchainAnchor }] = await Promise.all([logP, readArcEvidence(org, logP.then((l) => l.revisions), opts)]);
+  opts.onProgress?.("arc-events", `Matching ${events.length} Arc event(s) against ${log.revisions.length} record(s)`);
+  let a = analyze(org, log.revisions, events, onchainAnchor);
+  // When was each paid decision registered on Morse? Before the payment's Arc block, or backfilled after?
+  const paid = log.revisions.filter((r) => (a.arc[r.revisionId] ?? []).some((e) => e.name === "Settled"));
+  if (paid.length) {
+    await stampRevisions(c.client, paid);
+    a = analyze(org, log.revisions, events, onchainAnchor);
+  }
   opts.onProgress?.("arc-events", `${a.paymentsVerified} of ${a.payments} payment(s) carry the hash of a decision on Walrus${a.anchor ? `; anchor #${a.anchor.number} ${a.anchor.onWalrus ? `= decision ${a.anchor.decision}` : "is not on Walrus"}` : ""}`);
   return { org, entryId: log.entryId, eventsFrom, events, onchainAnchor, ...a };
 }
@@ -282,7 +339,7 @@ async function arcTxEvents(tx: Hex, arcRpcUrl?: string) {
   return { block, events: toArcEvents(logs.filter((l) => l.transactionHash?.toLowerCase() === tx.toLowerCase())) };
 }
 
-export async function verifyArcTx(tx: Hex, opts: { arcRpcUrl?: string; onProgress?: Progress } = {}): Promise<TxCheck> {
+export async function verifyArcTx(tx: Hex, opts: { arcRpcUrl?: string; onProgress?: Progress; entriesMaxAgeMs?: number } = {}): Promise<TxCheck> {
   opts.onProgress?.("arc-tx", `Reading transaction ${tx.slice(0, 10)}… on Arc`);
   const { block, events } = await arcTxEvents(tx, opts.arcRpcUrl);
   const org = events[0]?.org ?? null;

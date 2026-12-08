@@ -234,7 +234,7 @@ async function check(q: string) {
   history.replaceState(null, "", `?q=${encodeURIComponent(q)}`);
   try {
     if (/^0x[0-9a-fA-F]{64}$/.test(q)) {
-      const r = await verifyArcTx(q as Hex, { onProgress: progress });
+      const r = await verifyArcTx(q as Hex, { onProgress: progress, entriesMaxAgeMs: 10_000 });
       if (!r.log || !r.org) throw new Error("This transaction has no SendSure (Mandate) events.");
       if (r.log.entryId === null && (await readPointers(r.org)).pointers.length) {
         const s = await checkSealedPublic(r.org, { onProgress: progress });
@@ -253,7 +253,7 @@ async function check(q: string) {
         renderSealed(s);
         return;
       }
-      const log = await verifyOrg(q, { onProgress: progress });
+      const log = await verifyOrg(q, { onProgress: progress, entriesMaxAgeMs: 10_000 });
       finishSteps();
       if (log.entryId === null) throw new Error("This business has not published decisions to Morse.");
       render(log);

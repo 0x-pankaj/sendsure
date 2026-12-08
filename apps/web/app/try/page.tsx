@@ -175,6 +175,16 @@ export default function TryPage() {
                 <Link href={results.pay.receipt as string}>Receipt</Link> ·{" "}
                 <Link href={results.pay.settleTx as string}>payment tx</Link>
               </p>
+              {typeof results.pay.settleTx === "string" && /0x[0-9a-fA-F]{64}/.test(results.pay.settleTx) && (
+                <p>
+                  <b>Now check it without us.</b> Before paying, the agent wrote this decision to Walrus. This page reads
+                  Arc, Sui and Walrus in your browser and matches them:{" "}
+                  <a href={`https://sendsure-walrus.0xpankaj.workers.dev/?q=${results.pay.settleTx.match(/0x[0-9a-fA-F]{64}/)![0]}`} target="_blank" rel="noopener">
+                    check your payment on Walrus
+                  </a>
+                  .
+                </p>
+              )}
             </div>
           )}
         </li>
