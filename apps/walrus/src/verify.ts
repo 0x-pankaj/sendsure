@@ -9,7 +9,7 @@
 //
 // Runs the same in Node, a Worker and a browser: it only talks to Arc's public RPC and explorer, a Sui fullnode
 // (gRPC) and a Walrus aggregator.
-import { createPublicClient, http, parseEventLogs, type Address, type Hex, type Log } from "viem";
+import { createPublicClient, fallback, http, parseEventLogs, type Address, type Hex, type Log } from "viem";
 import { arcTestnet, explorerTx, mandateAbi } from "@sendsure/chain";
 import type { Entry } from "@arcadiasystems/morse-sdk";
 import { MORSE } from "./config";
@@ -48,7 +48,11 @@ export interface TxCheck {
   verified: boolean;
 }
 
-const arcClient = (url?: string) => createPublicClient({ chain: arcTestnet, transport: http(url ?? arcTestnet.rpcUrls.default.http[0]) });
+// Arc's public RPC rate-limits bursts (HTTP 429), so reads fall back to the provider RPCs Arc's docs list. All four
+// answer browsers (CORS) and were at the chain head on Dec 8. An answer is only ever compared with Walrus, so a
+// wrong one can turn a check red, never green.
+const ARC_RPCS = [arcTestnet.rpcUrls.default.http[0]!, "https://rpc.blockdaemon.testnet.arc.io", "https://rpc.quicknode.testnet.arc.io", "https://rpc.drpc.testnet.arc.io"];
+const arcClient = (url?: string) => createPublicClient({ chain: arcTestnet, transport: url ? http(url) : fallback(ARC_RPCS.map((u) => http(u, { retryCount: 1 }))) });
 const EXPLORER = arcTestnet.blockExplorers.default.url;
 
 function toArcEvents(logs: Log[]): ArcEvent[] {
@@ -90,13 +94,17 @@ async function blobMeta(client: ReturnType<typeof morseClients>["client"], objec
   return out;
 }
 
-/** A blob's bytes from the public aggregators, starting at a different one each time to spread the load. */
+/**
+ * A blob's bytes from the public aggregators: the fast ones first, starting at a different one each time to
+ * spread the load, and the slow last one (see config) only if all of those fail. 6 s each.
+ */
 async function fetchBlob(blobId: string, start: number): Promise<Uint8Array> {
   let last: unknown = new Error("no aggregator");
-  for (let k = 0; k < MORSE.aggregatorUrls.length; k++) {
-    const host = MORSE.aggregatorUrls[(start + k) % MORSE.aggregatorUrls.length]!;
+  const fast = MORSE.aggregatorUrls.slice(0, -1);
+  const order = [...fast.map((_, k) => fast[(start + k) % fast.length]!), MORSE.aggregatorUrls[MORSE.aggregatorUrls.length - 1]!];
+  for (const host of order) {
     try {
-      const r = await fetch(`${host}/v1/blobs/${blobId}`);
+      const r = await fetch(`${host}/v1/blobs/${blobId}`, { signal: AbortSignal.timeout(6000) });
       if (r.ok) return new Uint8Array(await r.arrayBuffer());
       last = new Error(`${new URL(host).host} answered ${r.status}`);
     } catch (err) {
@@ -112,12 +120,14 @@ async function fetchBlob(blobId: string, start: number): Promise<Uint8Array> {
  * never pass wrongly. One Sui read each, so it is asked only for the revisions that have a payment.
  */
 async function stampRevisions(client: ReturnType<typeof morseClients>["client"], revisions: RevisionCheck[]) {
-  await mapLimit(revisions, 4, async (r) => {
+  const all = mapLimit(revisions, 6, async (r) => {
     if (!r.writtenTx || r.writtenAtMs != null) return;
-    const t = await retry(() => client.core.getTransaction({ digest: r.writtenTx! })).catch(() => null);
+    const t = await retry(() => client.core.getTransaction({ digest: r.writtenTx! }), 2).catch(() => null);
     const tx = t && "Transaction" in t ? (t as { Transaction: { timestampMs: number | null } }).Transaction : null;
     r.writtenAtMs = tx?.timestampMs ?? null;
   });
+  // The timing line is extra detail, never part of the verdict: don't let a rate-limited fullnode hold the check up.
+  await Promise.race([all, new Promise((r) => setTimeout(r, 8000))]);
 }
 
 function blobIdOf(b: Uint8Array) {
@@ -217,7 +227,7 @@ async function explorerEvents(org: string): Promise<ArcEvent[]> {
     });
   let params = "";
   for (let page = 0; page < 60; page++) {
-    const r = await fetch(`${EXPLORER}/api/v2/addresses/${org}/logs${params}`);
+    const r = await fetch(`${EXPLORER}/api/v2/addresses/${org}/logs${params}`, { signal: AbortSignal.timeout(8000) });
     if (!r.ok) throw new Error(`explorer ${r.status}`);
     const d = (await r.json()) as {
       items: { topics: (string | null)[]; data: string; block_number: number; transaction_hash: string; index: number; block_hash: string; block_timestamp?: string }[];

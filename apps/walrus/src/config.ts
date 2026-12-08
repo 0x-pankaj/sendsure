@@ -37,16 +37,21 @@ export const MORSE = {
     "https://testnet-publisher.walrus.graphyte.dev",
   ],
   aggregatorUrl: "https://aggregator.walrus-testnet.walrus.space",
-  /** Reads fall back across these (all served our records with CORS on Dec 6). A record is re-hashed against Arc,
-   *  so an aggregator that returns the wrong bytes can only turn a check red, never green. */
+  /**
+   * Reads go through these, in this order, 5 s each. A record is re-hashed against Arc, so an aggregator that
+   * returns the wrong bytes can only turn a check red, never green.
+   * Mysten's own aggregator is LAST on purpose: measured on Dec 8, it hangs for about 40 s on a blob uploaded
+   * seconds ago, while the other six serve it at once. Asking it first made a fresh payment's check fail for half
+   * a minute, and stalled the publisher's read-back long enough for the agent to refuse a payment.
+   */
   aggregatorUrls: [
-    "https://aggregator.walrus-testnet.walrus.space",
     "https://walrus-testnet-aggregator.nodes.guru",
     "https://walrus-testnet-aggregator.stakely.io",
     "https://walrus-testnet-aggregator.chainbase.online",
     "https://walrus-testnet-aggregator.rpc101.org",
     "https://aggregator.walrus.banansen.dev",
     "https://testnet-aggregator.walrus.graphyte.dev",
+    "https://aggregator.walrus-testnet.walrus.space",
   ],
   suiRpcUrl: "https://fullnode.testnet.sui.io:443",
 };
@@ -60,6 +65,6 @@ export const morse = morseConfig({
 export const links = {
   suiObject: (id: string) => `https://suiscan.xyz/testnet/object/${id}`,
   suiTx: (digest: string) => `https://suiscan.xyz/testnet/tx/${digest}`,
-  walrusBlob: (blobId: string) => `${MORSE.aggregatorUrl}/v1/blobs/${blobId}`,
+  walrusBlob: (blobId: string) => `${MORSE.aggregatorUrls[0]}/v1/blobs/${blobId}`,
   walruscan: (blobId: string) => `https://walruscan.com/testnet/blob/${blobId}`,
 };

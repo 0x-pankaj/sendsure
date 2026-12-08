@@ -264,6 +264,8 @@ async function pay(session: string) {
     secondRun: d2 ? `${d2.action}: ${d2.reason}` : "not in the run",
     settleTx: d2?.tx ? explorerTx(d2.tx.hash) : null,
     receipt: d2?.tx ? `/receipt?tx=${d2.tx.hash}` : null,
+    // Why a "pay" decision did not pay (for example, its record could not be written to Walrus first).
+    notPaid: d2 && !d2.tx ? (d2.error ?? null) : null,
   };
 }
 

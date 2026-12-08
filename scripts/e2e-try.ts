@@ -20,7 +20,7 @@ check(Boolean(attack.refusedTx), `2. attacker's claim refused on-chain ${attack.
 const change = await scene("change");
 check(/did not sign/.test(change.relayerSays) && change.contractSays === "BadSignature", `3. wallet change refused (${change.relayerSays} / ${change.contractSays})`);
 const pay = await scene("pay");
-check(/^escalate/.test(pay.firstRun) && /^pay/.test(pay.secondRun) && Boolean(pay.settleTx), `4. escalated, co-signed, paid ${pay.settleTx}`);
+check(/^escalate/.test(pay.firstRun) && /^pay/.test(pay.secondRun) && Boolean(pay.settleTx), `4. escalated, co-signed, paid ${pay.settleTx ?? `NOT PAID: ${pay.notPaid}`}`);
 const inbox = await scene("inbox");
 const inboxClaims = (inbox.claims ?? []) as { what: string; agent: string; paid: boolean }[];
 check(

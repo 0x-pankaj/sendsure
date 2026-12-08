@@ -8,7 +8,8 @@
 //   GET  /                         the verifier page (public/): runs in the visitor's browser
 //   cron, every minute             catches up businesses whose newest decisions are not on Morse yet
 //
-// One Durable Object per business serializes its writes, so revision i is always decision seq i+1.
+// One Durable Object serializes every write (see `stub`), so revision i is always decision seq i+1 and the
+// agent's Sui key never signs two transactions at once.
 // Only sandbox and first-party test businesses are published: Walrus is public.
 import { DurableObject } from "cloudflare:workers";
 import { createPublicClient, http, type Address } from "viem";
@@ -107,13 +108,19 @@ export class OrgPublisher extends DurableObject<Env> {
     const published: Published[] = [];
     for (const r of rows) {
       const d = { org, seq: r.seq, record: r.record, hash: r.hash };
-      published.push(sealedPublisher ? await sealedPublisher.publish(d, cfg!) : await publicPublisher!.publish(d));
+      const t0 = Date.now();
+      const p = sealedPublisher ? await sealedPublisher.publish(d, cfg!) : await publicPublisher!.publish(d);
+      published.push({ ...p, ms: Date.now() - t0 } as Published);
     }
     return { had, published, sealed: !!cfg };
   }
 }
 
-const stub = (env: Env, org: string) => env.ORG_PUBLISHER.get(env.ORG_PUBLISHER.idFromName(org.toLowerCase()));
+// ONE queue for every business. The agent signs all Morse writes with one Sui key, and its PublisherCap and gas
+// coin are owned objects: two transactions built on the same version at the same moment conflict, and a true
+// equivocation can lock an owned object until the epoch ends (a day on testnet), which would stop every payment.
+// So all writes go through a single Durable Object, one at a time, whatever the business.
+const stub = (env: Env, _org: string) => env.ORG_PUBLISHER.get(env.ORG_PUBLISHER.idFromName("agent-sui-key"));
 
 async function receipt(org: string, seq: number) {
   const c = morseClients();

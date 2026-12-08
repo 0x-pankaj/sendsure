@@ -57,7 +57,8 @@ function aggregatorFallback(base: typeof fetch): typeof fetch {
     let last: unknown = null;
     for (const host of MORSE.aggregatorUrls) {
       try {
-        const r = await base(url.replace(MORSE.aggregatorUrl, host), init);
+        // A hanging aggregator must not hold the others up.
+        const r = await base(url.replace(MORSE.aggregatorUrl, host), { ...init, signal: AbortSignal.timeout(5000) });
         if (r.ok) return r;
         last = r;
       } catch (err) {
@@ -172,20 +173,19 @@ export class DecisionPublisher {
     return { org: d.org, seq: d.seq, entryId: entry.id, revisionId: r.revisionId, blobId: up.blobId, blobObjectId: up.blobObjectId, digest: r.digest, reused: false };
   }
 
-  /** Testnet storage nodes can lag a fresh upload: retry the aggregator for up to ~20 s. */
+  /** A fresh upload is read back and compared. Different bytes stop the write; "not readable yet" does not. */
   private async readBack(blobId: string, expected: string) {
-    let last: unknown;
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 4; i++) {
       try {
         const got = new TextDecoder().decode(await this.c.blobs.readBlob(blobId as never));
         if (got !== expected) throw new Error(`Walrus returned different bytes for ${blobId}`);
         return;
       } catch (err) {
-        last = err;
         if (String(err).includes("different bytes")) throw err;
-        await sleep(2500);
+        await sleep(1500);
       }
     }
-    throw new Error(`blob ${blobId} could not be read back: ${String(last)}`);
+    // Not readable yet: testnet aggregators can lag a fresh blob by more than a few seconds. The publisher certified
+    // it, and the verifier re-hashes every record against Arc, so this double-check must not block a payment.
   }
 }

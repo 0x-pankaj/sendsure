@@ -171,6 +171,7 @@ export default function TryPage() {
                 Approver co-signed: <Link href={results.pay.cosignTx as string}>tx</Link>
               </p>
               <p>Agent, second run: {String(results.pay.secondRun)}</p>
+              {typeof results.pay.notPaid === "string" && <p>Not paid: {results.pay.notPaid}</p>}
               <p>
                 <Link href={results.pay.receipt as string}>Receipt</Link> ·{" "}
                 <Link href={results.pay.settleTx as string}>payment tx</Link>
