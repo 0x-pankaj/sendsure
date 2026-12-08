@@ -13,6 +13,11 @@ on Arc against it, in a browser, with no SendSure server:
 [`0xbb100ab0…`](https://sendsure-walrus.0xpankaj.workers.dev/?q=0xbb100ab0b037060124562aad48ab17aef0d8c1a844db677db3455183aca676df)
 (0.3 USDC from a business Claude reviewed; on its next bill Claude caught "urgent payment to a new wallet"), then press **change one byte** on a card.
 
+**Or don't trust our examples: make the agent pay yourself.** Open https://sendsure.0xpankaj.workers.dev/try (no
+wallet needed), run steps 1 and 4, and about a minute later you have a real 0.05 USDC payment on Arc testnet with a
+link, **check your payment on Walrus**. The check takes a few seconds, even on that demo business's log of 120+
+decisions (it reads Sui in batches and the records from seven aggregators side by side).
+
 | | |
 |---|---|
 | Morse publication | `sendsure`, [`0x46c0…7c2c`](https://suiscan.xyz/testnet/object/0x46c010e936864202b3c1b698e2c7be6830c0e0a851941f6dbea59142806d7c2c) on Sui testnet |
@@ -130,8 +135,16 @@ pnpm --filter @sendsure/walrus verify:org --all
 pnpm --filter @sendsure/walrus test
 ```
 
-## What we found building it (sent to the Morse team)
+## What we found building it (sent to the Morse team: issues [#44](https://github.com/arcadiasystems/morse-dcms/issues/44), [#45](https://github.com/arcadiasystems/morse-dcms/issues/45), [#46](https://github.com/arcadiasystems/morse-dcms/issues/46))
 
+- **A PublisherCap can append to and delete other writers' entries** (#45, with on-chain proof). It is a write key
+  for the whole publication, so auditors here get recipient files, not caps.
+- **Fresh blobs and Mysten's testnet aggregator.** Measured Dec 8: `aggregator.walrus-testnet.walrus.space` hangs
+  for about 40 s on a blob uploaded seconds ago, while six other public aggregators serve it at once. Asking it
+  first stalled our read-back until the agent refused a payment, and made a fresh payment's check fail for half a
+  minute. Reads now go to the fast six first, with timeouts.
+- **One Sui key, one queue.** The agent's PublisherCap and gas coin are owned objects, so two writes signed at the
+  same moment conflict. All Morse writes go through a single Durable Object.
 - Morse rejects non-deletable blobs (`entry::EBlobNotDeletable`, "platform policy"). For an audit log, a blob the
   writer cannot delete would be stronger. Here, deleting one would leave an Arc hash with no matching revision,
   which the verifier reports.
