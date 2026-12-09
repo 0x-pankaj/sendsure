@@ -13,10 +13,12 @@ on Arc against it, in a browser, with no SendSure server:
 [`0xbb100ab0…`](https://sendsure-walrus.0xpankaj.workers.dev/?q=0xbb100ab0b037060124562aad48ab17aef0d8c1a844db677db3455183aca676df)
 (0.3 USDC from a business Claude reviewed; on its next bill Claude caught "urgent payment to a new wallet"), then press **change one byte** on a card.
 
-**Or don't trust our examples: make the agent pay yourself.** Open https://sendsure.0xpankaj.workers.dev/try (no
-wallet needed), run steps 1 and 4, and about a minute later you have a real 0.05 USDC payment on Arc testnet with a
-link, **check your payment on Walrus**. The check takes a few seconds, even on that demo business's log of 120+
-decisions (it reads Sui in batches and the records from seven aggregators side by side).
+**Or don't trust our examples: make the agent pay yourself, in one click.** Open
+https://sendsure.0xpankaj.workers.dev/try?walrus=1 (no wallet needed; it is the "Try it" link on the verifier). It
+makes a payee prove an address and has the agent pay them 0.05 USDC on Arc testnet, about a minute in all, then
+shows one button: **Check your payment on Walrus**. The check takes a few seconds, even on that demo business's
+log of 140+ decisions (it reads Sui in batches and the records from seven aggregators side by side). Run on Dec 9
+with three visitors at once and another flow competing for the same keys: all three paid and verified.
 
 | | |
 |---|---|
@@ -147,6 +149,11 @@ pnpm --filter @sendsure/walrus test
   minute. Reads now go to the fast six first, with timeouts.
 - **One Sui key, one queue.** The agent's PublisherCap and gas coin are owned objects, so two writes signed at the
   same moment conflict. All Morse writes go through a single Durable Object.
+- **One RPC for sending on Arc.** From a Cloudflare Worker, Arc's public testnet RPC answers
+  `eth_sendRawTransaction` with "Request exceeds defined limit", and provider RPCs don't share pending
+  transactions: a nonce read from one and a send through another lost a transaction on Dec 9. Sends and nonce reads
+  now use one provider; reads may fall back ([`apps/web/lib/relayer.ts`](../web/lib/relayer.ts)). The demo steps go
+  on only when Arc shows each step done, and a second click resumes instead of failing.
 - Morse rejects non-deletable blobs (`entry::EBlobNotDeletable`, "platform policy"). For an audit log, a blob the
   writer cannot delete would be stronger. Here, deleting one would leave an Arc hash with no matching revision,
   which the verifier reports.

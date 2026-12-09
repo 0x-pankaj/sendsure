@@ -13,7 +13,7 @@ const usdc = (raw: string | null) => (raw ? `${(Number(raw) / 1e6).toLocaleStrin
 const NAMES: Record<string, string> = {
   "0x4e025415985fdaf31becb31c4cf866e9a22f25a3": "Dec 6 test business (Claude caught a scam bill)",
   "0x40f9be667b39229be3e0f251135b7c57896fafed": "Northwind Studio (Oct, backfilled)",
-  "0xb2c01e3bd1ec92d7067b41b448759f00cba59dd8": "A payment sent around SendSure (caught)",
+  "0xf5320255eeb4f02cd7cb2966ace2a76ed4b0e339": "The /try demo business (every visitor's payment)",
 };
 const FRESH_TX = "0xbb100ab0b037060124562aad48ab17aef0d8c1a844db677db3455183aca676df";
 /** Sealed-mode test business from the Dec 4 run of e2e:agent with SEALED=1 (one auditor). */
@@ -299,8 +299,12 @@ async function init() {
     void check(q);
   }
   const all = await listBusinesses().catch(() => []);
-  for (const b of all.sort((x, y) => (NAMES[y.org.toLowerCase()] ? 1 : 0) - (NAMES[x.org.toLowerCase()] ? 1 : 0)).slice(0, 6))
-    add(`${NAMES[b.org.toLowerCase()] ?? `Business ${short(b.org, 4)}`} · ${b.decisions} decisions`, b.org);
+  // A few whole businesses: the named ones first, then the longest logs. (The orphan demo already has its own chip.)
+  const rest = all
+    .filter((b) => b.org.toLowerCase() !== ORPHAN_ORG.toLowerCase())
+    .sort((x, y) => (NAMES[y.org.toLowerCase()] ? 1 : 0) - (NAMES[x.org.toLowerCase()] ? 1 : 0) || y.decisions - x.decisions)
+    .slice(0, 4);
+  for (const b of rest) add(`${NAMES[b.org.toLowerCase()] ?? `Business ${short(b.org, 4)}`} · ${b.decisions} decisions`, b.org);
 }
 
 void init();
