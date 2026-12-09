@@ -1,5 +1,5 @@
 import { limitIp } from "../../../lib/http";
-import { RelayError, arcRpcUrls } from "../../../lib/relayer";
+import { RelayError, arcRpcUrls, arcWriteRpcUrl } from "../../../lib/relayer";
 
 export const dynamic = "force-dynamic";
 
@@ -36,9 +36,9 @@ export async function POST(req: Request) {
     // Arc's public RPC rate-limits Cloudflare's IPs (HTTP 429 or JSON-RPC -32005): try the provider RPCs in turn.
     let res: Response | null = null;
     let text = "";
-    // Nonce reads and sends stay on the first RPC: providers don't share pending transactions.
+    // Nonce reads and sends stay on the one write RPC: providers don't share pending transactions.
     const sticky = calls.some((c) => ["eth_sendRawTransaction", "eth_getTransactionCount"].includes((c as { method?: string }).method ?? ""));
-    for (const url of sticky ? arcRpcUrls().slice(0, 1) : arcRpcUrls()) {
+    for (const url of sticky ? [arcWriteRpcUrl()] : arcRpcUrls()) {
       res = await send(url).catch(() => null);
       if (!res) continue;
       text = await res.text();
