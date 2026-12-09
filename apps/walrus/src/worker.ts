@@ -11,12 +11,20 @@
 // One Durable Object serializes every write (see `stub`), so revision i is always decision seq i+1 and the
 // agent's Sui key never signs two transactions at once.
 // Only sandbox and first-party test businesses are published: Walrus is public.
+//
+// The same code runs for Arc mainnet as a second Worker (wrangler env "mainnet": sendsure-walrus-mainnet, the
+// mainnet database, SENDSURE_NETWORK=mainnet). There the agent pays for the storage itself (real WAL, through the
+// upload relay), only the businesses named in ALLOW_ORGS are ever published, sealed mode is off (Seal has no open
+// key servers on mainnet) and there is no cron: a record is written when the agent asks, before it pays.
 import { DurableObject } from "cloudflare:workers";
 import { createPublicClient, http, type Address } from "viem";
-import { arcTestnet, mandateAbi } from "@sendsure/chain";
+import { mandateAbi } from "@sendsure/chain";
+// The Walrus client's WebAssembly (it computes a blob's id before the agent registers it). Workers only run wasm
+// that is imported as a module, so it is copied next to the code by scripts/copy-wasm.mjs before a deploy.
+import walrusWasm from "./vendor/walrus_wasm_bg.wasm";
 import { DecisionPublisher, type Published } from "./publish";
 import { SEALED, SealedPublisher, readPointers, readSealedConfig } from "./sealed";
-import { MORSE, links } from "./config";
+import { MORSE, links, setNetwork } from "./config";
 import { morseClients } from "./publish";
 
 interface D1 {
@@ -33,7 +41,14 @@ interface Env {
   FIRST_PARTY_ADDRESSES?: string;
   /** Unix seconds: the cron only catches up decisions made after this (older history is backfilled by hand). */
   PUBLISH_SINCE?: string;
+  /** "mainnet" for the mainnet Worker; anything else is testnet. */
+  SENDSURE_NETWORK?: string;
+  /** Mainnet: the only businesses whose decisions may be published (comma-separated Mandate addresses). */
+  ALLOW_ORGS?: string;
 }
+
+/** Each Worker serves one network; this sets it before anything reads the config. */
+const useNetwork = (env: Env) => setNetwork(env.SENDSURE_NETWORK === "mainnet" ? "mainnet" : "testnet");
 
 // The same built-in first-party keys as apps/web/lib/stats.ts.
 const BUILT_IN_FIRST_PARTY = [
@@ -57,7 +72,7 @@ const json = (body: unknown, status = 200) =>
 async function orgInfo(env: Env, org: string): Promise<{ owner: string; tier: number } | null> {
   const row = await env.DB.prepare("SELECT owner, tier FROM chain_orgs WHERE lower(org) = lower(?)").bind(org).first<{ owner: string; tier: number }>();
   if (row) return row;
-  const arc = createPublicClient({ chain: arcTestnet, transport: http() });
+  const arc = createPublicClient({ chain: MORSE.arc.chain, transport: http(MORSE.arc.rpcs[0]) });
   try {
     const [owner, tier] = await Promise.all([
       arc.readContract({ address: org as Address, abi: mandateAbi, functionName: "owner" }),
@@ -70,6 +85,9 @@ async function orgInfo(env: Env, org: string): Promise<{ owner: string; tier: nu
 }
 
 async function eligible(env: Env, org: string): Promise<boolean> {
+  // Mainnet: real businesses. Nothing is published unless the business is named, whatever its tier or owner.
+  if (MORSE.network === "mainnet")
+    return (env.ALLOW_ORGS ?? "").split(",").map((a) => a.trim().toLowerCase()).filter(Boolean).includes(org.toLowerCase());
   const row = await orgInfo(env, org);
   if (!row) return false;
   if (row.tier === 2) return true;
@@ -90,13 +108,14 @@ export class OrgPublisher extends DurableObject<Env> {
   }
 
   private async run(org: string, seq: number | null) {
+    useNetwork(this.env);
     // Sealed mode first: a business that opted in must never be published in the clear, so a failure to read
-    // its config throws here (nothing is published, and the agent pays nothing).
-    const cfg = await readSealedConfig(org);
+    // its config throws here (nothing is published, and the agent pays nothing). (Testnet only.)
+    const cfg = MORSE.network === "testnet" ? await readSealedConfig(org) : null;
     if (!cfg && !(await eligible(this.env, org)))
       return { had: 0, published: [], skipped: "not a sandbox or first-party business, and not in sealed mode: its decisions stay off Walrus" };
     const sealedPublisher = cfg ? new SealedPublisher(this.env.AGENT_SUI_KEY) : null;
-    const publicPublisher = cfg ? null : new DecisionPublisher(this.env.AGENT_SUI_KEY);
+    const publicPublisher = cfg ? null : new DecisionPublisher(this.env.AGENT_SUI_KEY, undefined, { walrus: { wasmUrl: walrusWasm } });
     const had = cfg ? (await readPointers(org)).pointers.length : ((await publicPublisher!.entryFor(org))?.revisions.length ?? 0);
     const rows = (
       await this.env.DB.prepare(
@@ -136,6 +155,7 @@ async function receipt(org: string, seq: number) {
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
+    useNetwork(env);
     const url = new URL(req.url);
     try {
       if (url.pathname === "/api/publish" && req.method === "POST") {
@@ -158,6 +178,8 @@ export default {
   },
 
   async scheduled(_c: unknown, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) {
+    useNetwork(env);
+    if (MORSE.network === "mainnet") return; // mainnet writes cost real WAL: only when the agent asks, never on a timer
     const since = Number(env.PUBLISH_SINCE ?? "0");
     const latest = (
       await env.DB.prepare("SELECT org, MAX(seq) AS seq FROM decisions WHERE created_at > ? GROUP BY org").bind(since).all<{ org: string; seq: number }>()

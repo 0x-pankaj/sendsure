@@ -6,7 +6,9 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build:ui": "esbuild src/ui.ts --bundle --format=esm --platform=browser --target=es2022 --minify --sourcemap --outfile=public/app.js",
-    "deploy": "pnpm build:ui && wrangler deploy",
+    "wasm": "node scripts/copy-wasm.mjs",
+    "deploy": "pnpm wasm && pnpm build:ui && wrangler deploy",
+    "deploy:mainnet": "pnpm wasm && pnpm build:ui && wrangler deploy --env mainnet",
     "verify": "tsx scripts/verify.ts",
     "verify:org": "tsx scripts/verify-org.ts",
     "backfill": "tsx scripts/backfill.ts",

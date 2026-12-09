@@ -18,5 +18,21 @@
     "FIRST_PARTY_ADDRESSES": "0xF84aFF295308E89af4f903d56ebcB2E5DE7aa194",
     // 2026-12-04: the cron catches up decisions made from here on; earlier history is backfilled by hand.
     "PUBLISH_SINCE": "1796342400"
+  },
+  // Arc mainnet: a second Worker on the mainnet database. No cron (a mainnet write costs real WAL: only when the
+  // agent asks before paying), and only the businesses in ALLOW_ORGS are ever published.
+  // Secrets: AGENT_SUI_KEY (the mainnet agent key), WALRUS_SECRET. NOT deployed yet (Dec 10).
+  "env": {
+    "mainnet": {
+      "name": "sendsure-walrus-mainnet",
+      "triggers": { "crons": [] },
+      "d1_databases": [{ "binding": "DB", "database_name": "sendsure-mainnet", "database_id": "eaefeb1e-77c9-43df-890c-fcee3f1615ae" }],
+      "durable_objects": { "bindings": [{ "name": "ORG_PUBLISHER", "class_name": "OrgPublisher" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["OrgPublisher"] }],
+      "vars": {
+        "SENDSURE_NETWORK": "mainnet",
+        "ALLOW_ORGS": "0x279Da879611C0C6448FA755F3c337663f2c37B56"
+      }
+    }
   }
 }
