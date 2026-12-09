@@ -9,6 +9,8 @@ passes to `Mandate.settle()` on Arc. Until now those records lived only in SendS
 Now the agent writes each decision to **Walrus through Morse before it pays**, and anyone can check a payment
 on Arc against it, in a browser, with no SendSure server:
 
+**Video (1:15):** https://youtu.be/GIYPMwLuE0I
+
 **Verifier:** https://sendsure-walrus.0xpankaj.workers.dev. Start with the Dec 6 payment
 [`0xbb100ab0…`](https://sendsure-walrus.0xpankaj.workers.dev/?q=0xbb100ab0b037060124562aad48ab17aef0d8c1a844db677db3455183aca676df)
 (0.3 USDC from a business Claude reviewed; on its next bill Claude caught "urgent payment to a new wallet"), then press **change one byte** on a card.

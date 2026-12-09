@@ -8,7 +8,7 @@
 ## Resume here
 
 - **Status:** see the task table; ✅ = done and pushed.
-- **Dec 4: Arc + Walrus Challenge (T46, branch `walrus`, deadline Thu Dec 10 9:00 ET).** The agent writes every
+- **Dec 4: Arc + Walrus Challenge (T46, branch `walrus`). SUBMITTED Dec 10** (form, from 0xpankaj@gmail.com; video https://youtu.be/GIYPMwLuE0I, Pankaj's own voice and face, 1:15). The form now says the deadline is **Sun Dec 13 9:00 ET**, resubmits allowed (latest counts), cash prizes if 20+ projects, bonus points for Arc mainnet and Walrus mainnet. The agent writes every
   decision to Walrus through Morse before it pays, and anyone can check a payment without us:
   https://sendsure-walrus.0xpankaj.workers.dev (`apps/walrus`, README there). Sui keys live outside the repo in
   `~/.config/sendsure-walrus/` (owner + agent); the Worker secrets are `AGENT_SUI_KEY` and `WALRUS_SECRET` (also on
