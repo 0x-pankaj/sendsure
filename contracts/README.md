@@ -52,7 +52,7 @@ the owner a multisig and keeps the allowance small.
 
 ## What the tests prove
 
-`forge test` runs 131 tests.
+`forge test` runs 132 tests.
 
 | File | Tests |
 |---|---|
@@ -61,7 +61,7 @@ the owner a multisig and keeps the allowance small.
 | [`test/MandateInvariant.t.sol`](test/MandateInvariant.t.sol) | 3 invariants over random claims, co-signs, allowance changes and time jumps (8,192 calls each). |
 | [`test/OlympixFindings.t.sol`](test/OlympixFindings.t.sol) | 31 tests, one section per finding of the Olympix BugPoCer report (Dec 2026). Each fails on the scanned commit `3da8e37`. |
 | [`test/OlympixReview.t.sol`](test/OlympixReview.t.sol) | 17 tests from the Arc Studio review that came before the scan. |
-| [`test/Access.t.sol`](test/Access.t.sol) | 13 tests: who may call what, and role conflicts. |
+| [`test/Access.t.sol`](test/Access.t.sol) | 14 tests: who may call what, and role conflicts. |
 | [`test/Events.t.sol`](test/Events.t.sol) | 9 tests: every decision and every change emits its event with the right values. |
 | [`test/Boundaries.t.sol`](test/Boundaries.t.sol) | 14 tests: published constants, set-up checks, cooldown and maturity boundaries, period counting, re-entrancy. |
 
