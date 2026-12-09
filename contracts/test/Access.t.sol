@@ -292,6 +292,19 @@ contract AccessTest is Base {
         assertFalse(mandate.isApprover(approver));
     }
 
+    function test_APendingTreasuryThatBecameAnAgentCannotAccept() public {
+        address next = makeAddr("nextTreasury");
+        vm.startPrank(owner);
+        mandate.setTreasury(next);
+        mandate.setAgent(next, true);
+        vm.stopPrank();
+
+        vm.prank(next);
+        vm.expectRevert(abi.encodeWithSelector(Mandate.RoleConflict.selector, next));
+        mandate.acceptTreasury();
+        assertEq(mandate.treasury(), treasury);
+    }
+
     function test_TheTreasuryCannotBeZeroOrAnAgent() public {
         address next = makeAddr("nextTreasury");
         vm.startPrank(owner);
