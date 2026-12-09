@@ -253,8 +253,15 @@ async function pay(session: string) {
   });
   const cosigned = await sendAndWait(() => approver.writeContract(request), approver.account.address);
   const cosignReceipt = await serverClient.getTransactionReceipt({ hash: cosigned.txHash });
-  const run2 = await runAgent(org, { execute: true, minBlock: cosignReceipt.blockNumber, only: [sent.claimId] });
-  const d2 = run2.decisions.find((d) => d.claimId === sent.claimId);
+  let run2 = await runAgent(org, { execute: true, minBlock: cosignReceipt.blockNumber, only: [sent.claimId] });
+  let d2 = run2.decisions.find((d) => d.claimId === sent.claimId);
+  // "Pay" decided but not sent (say, the decision could not be written to Walrus first): the agent's own rule is
+  // "the next run tries again", so run it again once before answering.
+  if (d2 && d2.action === "pay" && !d2.tx) {
+    await new Promise((r) => setTimeout(r, 3000));
+    run2 = await runAgent(org, { execute: true, minBlock: cosignReceipt.blockNumber, only: [sent.claimId] });
+    d2 = run2.decisions.find((d) => d.claimId === sent.claimId) ?? d2;
+  }
   return {
     claimId: sent.claimId,
     invoice,
@@ -364,12 +371,27 @@ async function inbox(session: string) {
   };
 }
 
+/** A demo payment that did not go out is tried again (the claim is still open and co-signed), not replayed. */
+async function resumePay(done: Record<string, unknown>) {
+  const run = await runAgent(demoOrg(), { execute: true, only: [done.claimId as Hex] });
+  const d = run.decisions.find((x) => x.claimId === done.claimId);
+  if (!d) return done;
+  return {
+    ...done,
+    secondRun: `${d.action}: ${d.reason}`,
+    settleTx: d.tx ? explorerTx(d.tx.hash) : null,
+    receipt: d.tx ? `/receipt?tx=${d.tx.hash}` : null,
+    notPaid: d.tx ? null : (d.error ?? null),
+  };
+}
+
 const SCENES: Record<Scene, (session: string) => Promise<Record<string, unknown>>> = { bind, attack, change, pay, inbox };
 
 export async function runScene(session: string, scene: Scene) {
   if (!/^[0-9a-f-]{36}$/.test(session)) throw new RelayError(400, "Bad demo session.", "BAD_INPUT");
   if (!(scene in SCENES)) throw new RelayError(400, "Unknown scene.", "BAD_INPUT");
   const done = await saved(session, scene);
+  if (done && scene === "pay" && !done.settleTx && typeof done.claimId === "string") return save(session, scene, await resumePay(done));
   if (done) return { ...done, replayed: true };
   return save(session, scene, await SCENES[scene](session));
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getAddress } from "viem";
 import { explorerAddress } from "@sendsure/chain";
 import { checkPayout, parsePayoutCsv, type CheckedRow } from "@sendsure/core";
@@ -40,18 +40,32 @@ export default function TryPage() {
   const [busy, setBusy] = useState<Scene | "">("");
   const [error, setError] = useState("");
   const [check, setCheck] = useState<CheckedRow[] | null>(null);
+  // /try?walrus=1 (the link on the Walrus verifier): run steps 1 and 4 without more clicks, then one button back.
+  const [walrus, setWalrus] = useState(false);
+  const [restored, setRestored] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const autoStarted = useRef(false);
 
   useEffect(() => {
     const id = session();
     setSid(id);
+    setWalrus(new URLSearchParams(window.location.search).get("walrus") === "1");
     // Restore the steps this browser already ran.
     fetch(`/api/try?session=${id}`)
       .then((r) => r.json() as Promise<{ scenes?: Partial<Record<Scene, Result>> }>)
       .then((d) => d.scenes && setResults(d.scenes))
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => setRestored(true));
   }, []);
 
-  async function run(scene: Scene) {
+  useEffect(() => {
+    if (!busy) return;
+    setElapsed(0);
+    const t = setInterval(() => setElapsed((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [busy]);
+
+  async function run(scene: Scene, id = sid): Promise<Result | null> {
     setError("");
     setBusy(scene);
     if (scene === "bind") ping("try_start");
@@ -59,17 +73,45 @@ export default function TryPage() {
       const res = await fetch("/api/try", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ session: sid, scene }),
+        body: JSON.stringify({ session: id, scene }),
       });
       const out = (await res.json()) as Result & { error?: string };
       if (!res.ok) throw new Error(out.error ?? `The server answered ${res.status}.`);
       setResults((r) => ({ ...r, [scene]: out }));
+      return out;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      return null;
     } finally {
       setBusy("");
     }
   }
+
+  /** Steps 1 and 4 in one go: a payee proves an address, then the agent pays them. */
+  async function runLoop(id = sid, haveBind = Boolean(results.bind)) {
+    if (!haveBind && !(await run("bind", id))) return;
+    await run("pay", id);
+  }
+
+  /** A fresh visitor (new payee, new payment). */
+  function payAgain() {
+    const fresh = crypto.randomUUID();
+    try {
+      localStorage.setItem(KEY, fresh);
+    } catch {
+      // private mode: the new session just isn't remembered
+    }
+    setSid(fresh);
+    setResults({});
+    void runLoop(fresh, false);
+  }
+
+  useEffect(() => {
+    if (!walrus || !restored || !sid || autoStarted.current) return;
+    autoStarted.current = true;
+    if (!results.pay?.settleTx) void runLoop(sid, Boolean(results.bind));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [walrus, restored, sid]);
 
   function runPayoutCheck() {
     const payout = String(results.bind?.payout ?? "");
@@ -81,9 +123,16 @@ export default function TryPage() {
 
   const step = (scene: Scene, label: string, needs?: Scene) => (
     <button className="btn" disabled={busy !== "" || !sid || (needs ? !results[needs] : false)} onClick={() => run(scene)}>
-      {busy === scene ? "Working on Arc testnet…" : results[scene] ? "Done ✓" : label}
+      {busy === scene
+        ? "Working on Arc testnet…"
+        : scene === "pay" && results.pay && !results.pay.settleTx
+          ? "Try the payment again"
+          : results[scene]
+            ? "Done ✓"
+            : label}
     </button>
   );
+  const paidTx = typeof results.pay?.settleTx === "string" ? (results.pay.settleTx.match(/0x[0-9a-fA-F]{64}/)?.[0] ?? null) : null;
 
   const bound = results.bind;
   return (
@@ -93,6 +142,44 @@ export default function TryPage() {
         SendSure plays everyone here: the payee, an attacker and the payer&apos;s approver. Every step is a real transaction on
         Arc testnet, on a sandbox org that never counts as traction.
       </p>
+
+      {walrus && (
+        <div className="notice ok" style={{ marginBottom: 18 }}>
+          <h3 style={{ marginTop: 0 }}>Your own payment, checked on Walrus</h3>
+          {paidTx ? (
+            <>
+              <p>
+                Done: the agent paid 0.05 USDC on Arc testnet. Before it paid, it wrote its decision to Walrus through Morse. Now
+                check that payment without us:
+              </p>
+              <p>
+                <a className="btn" href={`https://sendsure-walrus.0xpankaj.workers.dev/?q=${paidTx}`}>
+                  Check your payment on Walrus →
+                </a>{" "}
+                <button className="btn secondary" disabled={busy !== ""} onClick={payAgain}>
+                  Make another payment
+                </button>
+              </p>
+            </>
+          ) : busy ? (
+            <p>
+              {busy === "bind"
+                ? "Step 1 of 2: a payee proves their own address on Arc testnet…"
+                : "Step 2 of 2: the payee bills 0.05 USDC. The agent checks it, writes its decision to Walrus, a person co-signs, and the agent pays on Arc…"}{" "}
+              <b>{elapsed}s</b> (about a minute in all, every step is a real transaction)
+            </p>
+          ) : (
+            <p>
+              {results.pay && !results.pay.settleTx
+                ? `The agent did not pay yet${typeof results.pay.notPaid === "string" ? `: ${results.pay.notPaid}` : "."} `
+                : "No wallet needed. The agent makes a real 0.05 USDC payment on Arc testnet in about a minute. "}
+              <button className="btn" disabled={!sid || !restored} onClick={() => void runLoop()}>
+                {results.pay && !results.pay.settleTx ? "Try again" : "Make the agent pay now"}
+              </button>
+            </p>
+          )}
+        </div>
+      )}
 
       <ol className="steps">
         <li className={bound ? "done" : ""}>

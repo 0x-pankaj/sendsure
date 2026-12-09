@@ -4,9 +4,13 @@
 // - every business on Morse verifies, except the deliberate orphan demo (which must stay NOT verified)
 // - the agent's Sui key has gas for receipts (~0.0026 SUI per decision)
 import { SuiGrpcClient } from "@mysten/sui/grpc";
-import { MORSE, listBusinesses, verifyOrg } from "../src";
+import { createPublicClient, erc20Abi, http, type Address } from "viem";
+import { arcTestnet, deployment, mandateAbi } from "@sendsure/chain";
+import { MORSE, checkSealedPublic, listBusinesses, verifyOrg } from "../src";
 
 const ORPHAN_DEMO = "0xb2c01e3bd1ec92d7067b41b448759f00cba59dd8";
+const TRY_DEMO = "0xf5320255eEB4f02cd7Cb2966aCe2a76ED4b0E339" as Address; // the business /try pays from
+const SEALED_DEMO = "0x1e06090b67C51C51E6A8E498300F4FC9fE80d498";
 const problems: string[] = [];
 const ok = (m: string) => console.log(`ok    ${m}`);
 const bad = (m: string) => (problems.push(m), console.log(`FAIL  ${m}`));
@@ -26,6 +30,20 @@ const sui = new SuiGrpcClient({ network: "testnet", baseUrl: MORSE.suiRpcUrl });
 const bal = await sui.core.listBalances({ owner: MORSE.agentAddress });
 const gas = Number(bal.balances.find((b) => b.coinType.endsWith("::sui::SUI"))?.balance ?? 0) / 1e9;
 gas >= 0.3 ? ok(`agent Sui key: ${gas.toFixed(3)} SUI (~${Math.floor(gas / 0.0026)} more decisions)`) : bad(`agent Sui key low: ${gas.toFixed(3)} SUI (top up with the faucet solver)`);
+
+// /try pays 0.05 USDC a time from the demo treasury, inside the allowance it gave the Mandate.
+const arc = createPublicClient({ chain: arcTestnet, transport: http("https://rpc.blockdaemon.testnet.arc.io") });
+const treasury = await arc.readContract({ address: TRY_DEMO, abi: mandateAbi, functionName: "treasury" });
+const usdcToken = { address: deployment.usdc as Address, abi: erc20Abi } as const;
+const [tBal, tAllow] = await Promise.all([
+  arc.readContract({ ...usdcToken, functionName: "balanceOf", args: [treasury] }),
+  arc.readContract({ ...usdcToken, functionName: "allowance", args: [treasury, TRY_DEMO] }),
+]);
+const runway = Math.floor(Number(tBal < tAllow ? tBal : tAllow) / 50_000);
+runway >= 20 ? ok(`/try treasury: ${runway} more demo payments (balance ${Number(tBal) / 1e6}, allowance ${Number(tAllow) / 1e6} USDC)`) : bad(`/try treasury low: ${runway} demo payments left (scripts/_topup-demo.ts)`);
+
+const sealed = await checkSealedPublic(SEALED_DEMO).catch((e: unknown) => ({ sealedOk: false, problems: [String(e).slice(0, 120)], pointers: [] }) as never);
+sealed.sealedOk ? ok(`sealed business ${SEALED_DEMO.slice(0, 10)}…: ${sealed.pointers.length} sealed records, public check holds`) : bad(`sealed business: ${sealed.problems.join(" ")}`);
 
 for (const b of await listBusinesses()) {
   const r = await verifyOrg(b.org).catch((e: unknown) => ({ verified: false, problems: [String(e).slice(0, 120)], revisions: [], payments: 0 }) as never);

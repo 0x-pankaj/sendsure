@@ -52,9 +52,11 @@ explorer for the block.
 ## The rule this adds to the agent
 
 **No Walrus receipt, no payment** ([`apps/web/lib/agent.ts`](../web/lib/agent.ts), [`apps/web/lib/walrus.ts`](../web/lib/walrus.ts)):
-before the agent sends `settle()`, or hands the owner's browser a settle call, the decision behind that hash is on
-Walrus. If the write fails, nothing is paid and the next run tries again. The money still moves only if the Arc
-contract's rules pass. Walrus makes the agent's reasoning public and checkable; it does not decide.
+before the agent sends `settle()`, the decision behind that hash is on Walrus. If the write fails, nothing is paid
+and the next run tries again. The money still moves only if the Arc contract's rules pass. Walrus makes the agent's
+reasoning public and checkable; it does not decide. (Tested live on the paths where SendSure's own agent pays: a
+manual run, autopilot and `/try`. The plan-only path, where another wallet such as the Circle agent wallet sends
+`settle()` itself, is gated by the same code but has not been run live since the gate was added.)
 
 **Where this rule lives, honestly:** in SendSure's agent, not in the Mandate on Arc. The Mandate can't see Walrus, so
 any key the business authorized can still call `settle()` directly. What makes that visible is the verifier: a
