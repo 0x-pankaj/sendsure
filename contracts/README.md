@@ -67,8 +67,11 @@ cd contracts && forge test
   Planned fix, with the next deploy after the Olympix audit: a one-time invite key. `openSlots` stores its
   address, and `bind` needs its signature over the org, the `payeeRef` and the payout.
 - **Owner can re-vouch.** The owner can revoke a payee and attest a different address. That address is
-  ATTESTED, so every payment to it needs a human co-sign. Payees prove their own keys; owners cannot
-  silently redirect them.
+  marked ATTESTED, not PROVEN, and every payment to it needs a co-sign. But the owner appoints the approvers
+  and can be one itself, so that co-sign is a check on the agent, not on the owner. This line used to say
+  owners "cannot silently redirect" payees, which promised more than the contracts do (corrected Dec 10,
+  2026, after Olympix finding 5.1.4). What does hold: only the payee can bind or change a PROVEN address,
+  and every step the owner takes emits an event.
 - **Real Arc USDC not yet tested here.** Unit tests use a mock FiatToken. Arc's USDC behaviour is
   checked by the live smoke test on testnet (see `deployments/`).
 - **Not audited.** Live on Arc mainnet since Oct 17, 2026 ([addresses](../deployments/arc-mainnet.json)), with
