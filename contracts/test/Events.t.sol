@@ -27,7 +27,9 @@ contract EventsTest is Base {
         uint64 validUntil = uint64(block.timestamp + 1 days);
         bytes32 digest = registry.changeDigest(address(mandate), payeeRef, payee, newPayee, nonce, validUntil);
         _expect(address(registry));
-        emit PayeeRegistry.ChangeRequested(address(mandate), payeeRef, newPayee, uint64(block.timestamp) + CHANGE_COOLDOWN);
+        emit PayeeRegistry.ChangeRequested(
+            address(mandate), payeeRef, newPayee, uint64(block.timestamp) + CHANGE_COOLDOWN
+        );
         registry.requestChange(
             address(mandate), payeeRef, newPayee, nonce, validUntil, _sig(PAYEE_PK, digest), _sig(NEW_PAYEE_PK, digest)
         );
@@ -84,7 +86,12 @@ contract EventsTest is Base {
         bytes memory invite = _inviteSig(mandate, other, newPayee);
         _expect(address(registry));
         emit PayeeRegistry.Bound(
-            address(mandate), other, newPayee, PayeeRegistry.Tier.PROVEN, 1, uint64(block.timestamp) + FIRST_BIND_COOLDOWN
+            address(mandate),
+            other,
+            newPayee,
+            PayeeRegistry.Tier.PROVEN,
+            1,
+            uint64(block.timestamp) + FIRST_BIND_COOLDOWN
         );
         _expect(address(registry));
         emit PayeeRegistry.RealAccountSet(address(mandate), other, commit, 2);
@@ -97,7 +104,12 @@ contract EventsTest is Base {
         _openSlot(mandate, payeeRef);
         _expect(address(registry));
         emit PayeeRegistry.Bound(
-            address(mandate), payeeRef, attested, PayeeRegistry.Tier.ATTESTED, 1, uint64(block.timestamp) + FIRST_BIND_COOLDOWN
+            address(mandate),
+            payeeRef,
+            attested,
+            PayeeRegistry.Tier.ATTESTED,
+            1,
+            uint64(block.timestamp) + FIRST_BIND_COOLDOWN
         );
         _expect(address(registry));
         emit PayeeRegistry.AnchorsSet(address(mandate), payeeRef, 1);

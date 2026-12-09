@@ -51,7 +51,9 @@ contract OlympixFindingsTest is Base {
         _onboard(mandate, payeeRef, PAYEE_PK);
         uint64 pendingAt = _requestChange(1);
         vm.warp(pendingAt);
-        assertEq(registry.payeeOf(address(mandate), payeeRef).version, 2, "views report the matured change as version 2");
+        assertEq(
+            registry.payeeOf(address(mandate), payeeRef).version, 2, "views report the matured change as version 2"
+        );
         assertEq(registry.bindingOf(address(mandate), payeeRef).version, 1, "storage is still at version 1");
 
         vm.prank(owner);
@@ -64,7 +66,9 @@ contract OlympixFindingsTest is Base {
 
         _openSlot(mandate, payeeRef);
         _bindWithSig(mandate, payeeRef, ATTACKER_PK, 1);
-        assertEq(registry.payeeOf(address(mandate), payeeRef).version, 4, "the new binding gets a version never used before");
+        assertEq(
+            registry.payeeOf(address(mandate), payeeRef).version, 4, "the new binding gets a version never used before"
+        );
     }
 
     function test_511_RevokingAnUnboundInviteAlsoMovesTheVersionOn() public {
@@ -204,7 +208,10 @@ contract OlympixFindingsTest is Base {
         assertOutcome(o, r, Mandate.Outcome.REFUSED, Mandate.Reason.SPENDER_BLOCKLISTED);
         vm.expectEmit(true, true, true, true, address(mandate));
         emit Mandate.Refused(
-            mandate.obligationIdOf(c.payeeRef, c.refHash), mandate.claimIdOf(c), Mandate.Reason.SPENDER_BLOCKLISTED, DECISION
+            mandate.obligationIdOf(c.payeeRef, c.refHash),
+            mandate.claimIdOf(c),
+            Mandate.Reason.SPENDER_BLOCKLISTED,
+            DECISION
         );
         (o, r) = _settle(mandate, c, sig);
         assertOutcome(o, r, Mandate.Outcome.REFUSED, Mandate.Reason.SPENDER_BLOCKLISTED);
@@ -383,7 +390,9 @@ contract OlympixFindingsTest is Base {
         assertTrue(factory.isMandate(factory.createMandateWithSig(t, 7, validUntil, ownerSig)));
     }
 
-    function _expectBadSignature(Mandate.InitParams memory p, uint256 nonce, uint64 validUntil, bytes memory sig) internal {
+    function _expectBadSignature(Mandate.InitParams memory p, uint256 nonce, uint64 validUntil, bytes memory sig)
+        internal
+    {
         vm.expectRevert(MandateFactory.BadSignature.selector);
         factory.createMandateWithSig(p, nonce, validUntil, sig);
     }
@@ -414,10 +423,13 @@ contract OlympixFindingsTest is Base {
         );
 
         // The domain is the one the web app will sign for.
-        bytes32 domainType = keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
+        bytes32 domainType =
+            keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
         bytes32 name = keccak256("SendSure MandateFactory");
         bytes32 version = keccak256("1");
-        assertEq(factory.domainSeparator(), keccak256(abi.encode(domainType, name, version, block.chainid, address(factory))));
+        assertEq(
+            factory.domainSeparator(), keccak256(abi.encode(domainType, name, version, block.chainid, address(factory)))
+        );
         // viem's digest for Arc mainnet (chain 5042) and a factory at 0x9999...9999:
         bytes32 arcDomain =
             keccak256(abi.encode(domainType, name, version, uint256(5042), 0x9999999999999999999999999999999999999999));
@@ -521,7 +533,8 @@ contract OlympixFindingsTest is Base {
         mandate.setPayeeRealAccount(payeeRef, keccak256("their-corrected-exchange-account"));
         vm.stopPrank();
         assertEq(
-            registry.bindingOf(address(mandate), payeeRef).realAccountCommit, keccak256("their-corrected-exchange-account")
+            registry.bindingOf(address(mandate), payeeRef).realAccountCommit,
+            keccak256("their-corrected-exchange-account")
         );
     }
 
@@ -532,7 +545,8 @@ contract OlympixFindingsTest is Base {
         pure
         returns (Mandate.Caps memory)
     {
-        return Mandate.Caps({orgPeriodCap: org, payeePeriodCap: perPayee, claimMax: claimMax, coSignThreshold: threshold});
+        return
+            Mandate.Caps({orgPeriodCap: org, payeePeriodCap: perPayee, claimMax: claimMax, coSignThreshold: threshold});
     }
 
     function test_525_CapsMustBeConsistent() public {

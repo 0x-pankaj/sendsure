@@ -477,11 +477,7 @@ contract PayeeRegistry is EIP712 {
 
     /// @notice What a slot's invite key signs to let `payout` bind it. `version` is the slot's current
     ///         version (`bindingOf(org, payeeRef).version`).
-    function inviteDigest(address org, bytes32 payeeRef, address payout, uint32 version)
-        public
-        view
-        returns (bytes32)
-    {
+    function inviteDigest(address org, bytes32 payeeRef, address payout, uint32 version) public view returns (bytes32) {
         return _hashTypedDataV4(keccak256(abi.encode(INVITE_TYPEHASH, org, payeeRef, payout, version)));
     }
 

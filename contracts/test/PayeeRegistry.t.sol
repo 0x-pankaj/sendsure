@@ -201,7 +201,9 @@ contract PayeeRegistryTest is Base {
             _bindSig(address(mandate), payeeRef, PAYEE_PK, 2),
             _inviteSig(mandate, payeeRef, payee)
         );
-        assertEq(registry.payeeOf(address(mandate), payeeRef).version, 3, "revoking and re-binding each move the version on");
+        assertEq(
+            registry.payeeOf(address(mandate), payeeRef).version, 3, "revoking and re-binding each move the version on"
+        );
     }
 
     // ------------------------------------------------------------------ real payout accounts (any chain)

@@ -81,9 +81,8 @@ contract MandateFactory is EIP712 {
         bytes32[] memory capHashes = new bytes32[](p.caps.length);
         for (uint256 i; i < p.caps.length; ++i) {
             Mandate.Caps calldata k = p.caps[i];
-            capHashes[i] = keccak256(
-                abi.encode(CAPS_TYPEHASH, k.orgPeriodCap, k.payeePeriodCap, k.claimMax, k.coSignThreshold)
-            );
+            capHashes[i] =
+                keccak256(abi.encode(CAPS_TYPEHASH, k.orgPeriodCap, k.payeePeriodCap, k.claimMax, k.coSignThreshold));
         }
         // Two parts, because one abi.encode of all thirteen words is too deep for the stack. Every word is
         // static, so the two parts joined are the same bytes.
@@ -96,8 +95,7 @@ contract MandateFactory is EIP712 {
             keccak256(abi.encodePacked(p.tokens)),
             keccak256(abi.encodePacked(capHashes))
         );
-        bytes memory tail =
-            abi.encode(p.periodLength, p.firstBindCooldown, p.changeCooldown, p.tier, nonce, validUntil);
+        bytes memory tail = abi.encode(p.periodLength, p.firstBindCooldown, p.changeCooldown, p.tier, nonce, validUntil);
         return _hashTypedDataV4(keccak256(bytes.concat(head, tail)));
     }
 

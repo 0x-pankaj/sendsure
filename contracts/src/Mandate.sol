@@ -651,7 +651,8 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
     /// org's, and the co-sign threshold cannot be above the payee's cap (equal to it means no payment is
     /// co-signed for its size alone).
     function _setCaps(address token, Caps memory k) internal {
-        if (k.claimMax > k.payeePeriodCap || k.payeePeriodCap > k.orgPeriodCap || k.coSignThreshold > k.payeePeriodCap) {
+        if (k.claimMax > k.payeePeriodCap || k.payeePeriodCap > k.orgPeriodCap || k.coSignThreshold > k.payeePeriodCap)
+        {
             revert BadCaps();
         }
         caps[token] = k;
