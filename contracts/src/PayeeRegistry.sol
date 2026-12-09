@@ -244,9 +244,13 @@ contract PayeeRegistry is EIP712 {
     }
 
     /// @notice Revoke a binding. Recovery is a new invite: the org re-opens the slot and the payee binds again.
+    /// @dev A matured change is written first, and the version moves on, so a version that views have already
+    ///      reported (and a Mandate may have paid under) is never issued to a later binding.
     function revoke(bytes32 payeeRef) external onlyOrg {
         Binding storage b = _bindings[msg.sender][payeeRef];
         if (b.state == State.NONE || b.state == State.REVOKED) revert BadState(b.state);
+        _settleMaturedChange(msg.sender, payeeRef, b);
+        b.version += 1;
         b.state = State.REVOKED;
         b.payout = address(0);
         b.tier = Tier.NONE;

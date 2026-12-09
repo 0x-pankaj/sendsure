@@ -137,7 +137,9 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
     mapping(bytes32 claimId => address approver) public cosignedBy;
     /// The payout address that submitted a claim on-chain; it authorises the claim only while it is still the payout.
     mapping(bytes32 claimId => address payout) public submittedBy;
-    mapping(bytes32 payeeRef => uint32 version) public lastPaidVersion;
+    /// The payout address and binding version of the last payment to a payee. A payment to any other
+    /// binding is a first payment and needs a co-sign.
+    mapping(bytes32 payeeRef => bytes32 binding) public lastPaidBinding;
     mapping(address token => mapping(uint256 period => uint256 amount)) public orgSpent;
     mapping(address token => mapping(bytes32 payeeRef => mapping(uint256 period => uint256 amount))) public payeeSpent;
 
@@ -299,7 +301,7 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
         uint256 period = currentPeriod();
         orgSpent[c.token][period] += c.amount;
         payeeSpent[c.token][c.payeeRef][period] += c.amount;
-        lastPaidVersion[c.payeeRef] = e.version;
+        lastPaidBinding[c.payeeRef] = _bindingKey(e.payout, e.version);
 
         IERC20(c.token).safeTransferFrom(treasury, e.payout, c.amount);
         emit Settled(oid, claimId, c.payeeRef, c.token, c.amount, e.payout, decisionHash);
@@ -564,7 +566,9 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
         ) {
             e.outcome = Outcome.ESCALATED;
             if (attested) return _reason(e, Reason.NEEDS_COSIGN_ATTESTED_PAYEE);
-            if (lastPaidVersion[c.payeeRef] != p.version) return _reason(e, Reason.NEEDS_COSIGN_NEW_PAYOUT);
+            if (lastPaidBinding[c.payeeRef] != _bindingKey(p.payout, p.version)) {
+                return _reason(e, Reason.NEEDS_COSIGN_NEW_PAYOUT);
+            }
             if (payeePaid + c.amount > k.coSignThreshold) return _reason(e, Reason.NEEDS_COSIGN_ABOVE_THRESHOLD);
         }
         e.outcome = Outcome.PAYABLE;
