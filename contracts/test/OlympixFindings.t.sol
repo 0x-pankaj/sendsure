@@ -182,6 +182,44 @@ contract OlympixFindingsTest is Base {
         vm.stopPrank();
     }
 
+    // ------------------------------------------------------------------ 5.2.4 removed approver's co-signs revive
+
+    function test_524_ARemovedApproversCosignsStayDeadWhenItIsReadded() public {
+        _onboard(mandate, payeeRef, PAYEE_PK);
+        Mandate.Claim memory c = _claim(payeeRef, 1_000e6, "INV-REVIVE", 1);
+        bytes memory sig = _signClaim(mandate, c, PAYEE_PK);
+        _cosign(mandate, c);
+
+        vm.prank(owner);
+        mandate.setApprover(approver, false); // e.g. its key is suspected stolen
+        (Mandate.Outcome o1,) = _settle(mandate, c, sig);
+        assertEq(uint256(o1), uint256(Mandate.Outcome.ESCALATED), "ignored while removed");
+
+        vm.prank(owner);
+        mandate.setApprover(approver, true);
+        (Mandate.Outcome o2, Mandate.Reason r2) = _settle(mandate, c, sig);
+        assertOutcome(o2, r2, Mandate.Outcome.ESCALATED, Mandate.Reason.NEEDS_COSIGN_NEW_PAYOUT);
+        assertEq(usdc.balanceOf(payee), 0, "the old co-sign did not come back");
+
+        _cosign(mandate, c); // a fresh look and a fresh co-sign
+        (Mandate.Outcome o3,) = _settle(mandate, c, sig);
+        assertEq(uint256(o3), uint256(Mandate.Outcome.PAYABLE));
+    }
+
+    function test_524_TheEpochOnlyMovesWhenAnApproverIsRemoved() public {
+        address stranger = makeAddr("stranger");
+        vm.startPrank(owner);
+        mandate.setApprover(approver, true); // already one
+        mandate.setApprover(stranger, false); // never was one
+        assertEq(mandate.approverEpoch(approver), 0);
+        assertEq(mandate.approverEpoch(stranger), 0);
+        mandate.setApprover(approver, false);
+        assertEq(mandate.approverEpoch(approver), 1);
+        mandate.setApprover(approver, false); // already removed
+        assertEq(mandate.approverEpoch(approver), 1);
+        vm.stopPrank();
+    }
+
     // ------------------------------------------------------------------ 5.2.1 public payeeRef, slot squatting (our F-05)
 
     /// The report's attack path: read the reference from the SlotOpened event and bind first. Without the

@@ -146,9 +146,12 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
     uint64 public anchorSeq;
     bytes32 public anchorHead;
 
-    /// The payout address and binding version an approver saw when co-signing a claim. A co-sign only
-    /// counts while the payee's binding is still exactly that one.
+    /// What a co-sign was given for: the payout address and binding version the approver saw, and the
+    /// approver's epoch at the time. A co-sign only counts while all of them are still current.
     mapping(bytes32 claimId => bytes32 binding) public cosignedFor;
+    /// Moves on each time an address stops being an approver. Co-signs that address made before then never
+    /// count again, even if it is made an approver once more.
+    mapping(address approver => uint32 epoch) public approverEpoch;
 
     // ------------------------------------------------------------------ events
 
@@ -340,7 +343,7 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
                 || p.version != expectedVersion
         ) revert BindingChanged();
         cosignedBy[claimId] = msg.sender;
-        cosignedFor[claimId] = _bindingKey(p.payout, p.version);
+        cosignedFor[claimId] = _cosignKey(p.payout, p.version, msg.sender);
         emit Cosigned(claimId, c.payeeRef, c.token, c.amount, msg.sender);
     }
 
@@ -583,7 +586,7 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
         address approver = cosignedBy[claimId];
         if (
             approver == address(0) || !isApprover[approver]
-                || cosignedFor[claimId] != _bindingKey(p.payout, p.version)
+                || cosignedFor[claimId] != _cosignKey(p.payout, p.version, approver)
         ) {
             e.outcome = Outcome.ESCALATED;
             if (attested) return _reason(e, Reason.NEEDS_COSIGN_ATTESTED_PAYEE);
@@ -594,6 +597,10 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
         }
         e.outcome = Outcome.PAYABLE;
         e.reason = Reason.NONE;
+    }
+
+    function _cosignKey(address payout, uint32 version, address approver) private view returns (bytes32) {
+        return keccak256(abi.encode(payout, version, approver, approverEpoch[approver]));
     }
 
     function _bindingKey(address payout, uint32 version) private pure returns (bytes32) {
@@ -632,6 +639,8 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
     function _setApprover(address approver, bool allowed) internal {
         if (approver == address(0)) revert ZeroAddress();
         if (allowed && isAgent[approver]) revert RoleConflict(approver);
+        // Removing an approver retires every co-sign it has made.
+        if (!allowed && isApprover[approver]) approverEpoch[approver] += 1;
         isApprover[approver] = allowed;
         emit ApproverSet(approver, allowed);
     }
