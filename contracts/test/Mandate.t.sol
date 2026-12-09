@@ -268,11 +268,16 @@ contract MandateTest is Base {
     }
 
     function test_Refuses_OverOrgCap() public {
+        // 1,500 for the org and 1,000 for each payee: two payees together can pass the org's cap.
         vm.prank(owner);
-        mandate.setCaps(address(usdc), Mandate.Caps(1_500e6, 10_000e6, 5_000e6, 2_000e6));
+        mandate.setCaps(address(usdc), Mandate.Caps(1_500e6, 1_000e6, 1_000e6, 1_000e6));
         _payFirst(1_000e6);
-        Mandate.Claim memory c = _claim(payeeRef, 600e6, "INV-002", 2);
-        (Mandate.Outcome o, Mandate.Reason r) = _settle(mandate, c, _signClaim(mandate, c, PAYEE_PK));
+
+        bytes32 second = keccak256(abi.encode(SALT, "vendor:second"));
+        _onboard(mandate, second, NEW_PAYEE_PK);
+        Mandate.Claim memory c = _claim(second, 600e6, "INV-002", 2);
+        _cosign(mandate, c);
+        (Mandate.Outcome o, Mandate.Reason r) = _settle(mandate, c, _signClaim(mandate, c, NEW_PAYEE_PK));
         assertOutcome(o, r, REFUSED, Mandate.Reason.OVER_ORG_CAP);
     }
 

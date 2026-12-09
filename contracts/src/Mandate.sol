@@ -208,6 +208,7 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
     error RefInUse();
     error BindingChanged();
     error NotTreasury();
+    error BadCaps();
 
     // ------------------------------------------------------------------ setup
 
@@ -646,7 +647,13 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
         return err == ECDSA.RecoverError.NoError && recovered == expected;
     }
 
+    /// A claim cannot be larger than a payee's cap for the period, a payee's cap cannot be larger than the
+    /// org's, and the co-sign threshold cannot be above the payee's cap (equal to it means no payment is
+    /// co-signed for its size alone).
     function _setCaps(address token, Caps memory k) internal {
+        if (k.claimMax > k.payeePeriodCap || k.payeePeriodCap > k.orgPeriodCap || k.coSignThreshold > k.payeePeriodCap) {
+            revert BadCaps();
+        }
         caps[token] = k;
         emit CapsSet(token, k.orgPeriodCap, k.payeePeriodCap, k.claimMax, k.coSignThreshold);
     }

@@ -525,6 +525,41 @@ contract OlympixFindingsTest is Base {
         );
     }
 
+    // ------------------------------------------------------------------ 5.2.5 unbounded policy change
+
+    function _caps(uint128 org, uint128 perPayee, uint128 claimMax, uint128 threshold)
+        internal
+        pure
+        returns (Mandate.Caps memory)
+    {
+        return Mandate.Caps({orgPeriodCap: org, payeePeriodCap: perPayee, claimMax: claimMax, coSignThreshold: threshold});
+    }
+
+    function test_525_CapsMustBeConsistent() public {
+        vm.startPrank(owner);
+        vm.expectRevert(Mandate.BadCaps.selector);
+        mandate.setCaps(address(usdc), _caps(1_000e6, 500e6, 501e6, 100e6)); // a claim above the payee's cap
+        vm.expectRevert(Mandate.BadCaps.selector);
+        mandate.setCaps(address(usdc), _caps(1_000e6, 1_001e6, 100e6, 100e6)); // a payee's cap above the org's
+        vm.expectRevert(Mandate.BadCaps.selector);
+        mandate.setCaps(address(usdc), _caps(1_000e6, 500e6, 100e6, 501e6)); // a threshold above the payee's cap
+        // The report's example: lift the threshold out of reach.
+        vm.expectRevert(Mandate.BadCaps.selector);
+        mandate.setCaps(address(usdc), _caps(50_000e6, 10_000e6, 5_000e6, type(uint128).max));
+
+        mandate.setCaps(address(usdc), _caps(1_000e6, 500e6, 100e6, 50e6));
+        mandate.setCaps(address(usdc), _caps(700e6, 700e6, 700e6, 700e6)); // equal values are consistent
+        mandate.setCaps(address(usdc), _caps(0, 0, 0, 0)); // and so is "pay nothing"
+        vm.stopPrank();
+    }
+
+    function test_525_InconsistentCapsAreRefusedAtCreationToo() public {
+        Mandate.InitParams memory p = _params(defaultCaps());
+        p.caps[0].claimMax = p.caps[0].payeePeriodCap + 1;
+        vm.expectRevert(Mandate.BadCaps.selector);
+        _create(p);
+    }
+
     // ------------------------------------------------------------------ 5.2.1 public payeeRef, slot squatting (our F-05)
 
     /// The report's attack path: read the reference from the SlotOpened event and bind first. Without the
