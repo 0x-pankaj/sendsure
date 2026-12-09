@@ -28,6 +28,9 @@
     "mainnet": {
       "name": "sendsure-mainnet",
       "triggers": { "crons": ["* * * * *"] },
+      // The Walrus publisher for mainnet (apps/walrus on the main branch, wrangler env "mainnet"). The gate in
+      // lib/walrus.ts stays off until the WALRUS_SECRET secret is set on this Worker.
+      "services": [{ "binding": "WALRUS", "service": "sendsure-walrus-mainnet" }],
       "d1_databases": [
         {
           "binding": "DB",

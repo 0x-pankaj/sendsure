@@ -35,6 +35,7 @@ import { PROVIDER, lastModel, modelConfigured, primaryModel, toolLoop, type Tool
 import { agentWallet } from "./orgRelay";
 import { IS_MAINNET } from "./network";
 import { sendAndWait, sendContract, serverClient } from "./relayer";
+import { publishDecisions, type WalrusReceipt } from "./walrus";
 
 export type Action = "pay" | "escalate" | "hold" | "close";
 const RANK: Record<Action, number> = { pay: 0, escalate: 1, hold: 2, close: 3 };
@@ -86,6 +87,8 @@ export interface RunDecision extends Decision {
   tx?: { hash: Hex; outcome: string } | null;
   /** Plan-only runs: what an outside executor (the Circle agent wallet) passes to settle(). */
   settle?: { claimHex: Hex; payeeSig: Hex };
+  /** Pay decisions: where the decision record was written on Walrus before paying (lib/walrus.ts). */
+  walrus?: WalrusReceipt;
   error?: string;
 }
 
@@ -570,8 +573,19 @@ export async function runAgent(
       seq: logged.seq,
     };
     const now = Math.floor(Date.now() / 1000);
-    if (final.action === "pay" && !opts.execute) d.settle = { claimHex: encodeClaim(item.claim), payeeSig: item.row.payee_sig };
-    if (final.action === "pay" && opts.execute) {
+    // No Walrus receipt, no payment: the record behind this decisionHash goes to Walrus (through Morse) first,
+    // so anyone can check the payment against it without us. If the write fails, nothing is paid and the next
+    // run tries again. (Off without WALRUS_SECRET; "skipped" for a business the publisher does not publish.)
+    if (final.action === "pay") d.walrus = await publishDecisions(org, logged.seq);
+    const noReceipt =
+      d.walrus?.state === "error" ? `the decision could not be written to Walrus first (${d.walrus.error}). The next run tries again.` : null;
+    if (final.action === "pay" && !opts.execute) {
+      if (noReceipt) d.error = noReceipt;
+      else d.settle = { claimHex: encodeClaim(item.claim), payeeSig: item.row.payee_sig };
+    }
+    if (final.action === "pay" && opts.execute && noReceipt) {
+      d.error = noReceipt;
+    } else if (final.action === "pay" && opts.execute) {
       try {
         d.tx = await settleOnChain(org, item, logged.hash);
         await db.run(
@@ -615,6 +629,11 @@ export async function runAgent(
     decisions.push(d);
   }
 
+  // The run's other decisions (escalations, holds) go to Walrus before the head is anchored on Arc, so the
+  // anchored head is already on Walrus when anyone checks. A failure here only delays them: the next pay
+  // decision's write brings them up to date, and nothing was paid on their account.
+  const lastSeq = decisions[decisions.length - 1]?.seq;
+  if (lastSeq) await publishDecisions(org, lastSeq);
   let anchor: RunResult["anchor"] = null;
   if (opts.execute && decisions.length) {
     anchor = await anchorHead(db, org).catch(() => null);
