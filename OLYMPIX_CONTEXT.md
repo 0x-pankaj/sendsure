@@ -1,5 +1,9 @@
 # SendSure: context for the Olympix scan
 
+> **Update, Dec 10, 2026.** Olympix scanned `3da8e37` on Dec 7. Our answer to each finding, with the fixes, is
+> [`OLYMPIX_RESPONSE.md`](https://github.com/0x-pankaj/sendsure/blob/olympix-fixes/OLYMPIX_RESPONSE.md) on the
+> branch `olympix-fixes`. This page describes `3da8e37`, before those fixes.
+
 This page is for the Olympix scan of commit [`3da8e37`][tree] (branch `olympix-scan`). Every code link
 below points at that commit. It covers what the intake asks for: design docs, privileged roles, external
 integrations, risky choices kept on purpose, and past reviews.
