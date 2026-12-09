@@ -196,7 +196,7 @@ export default function TryPage() {
               <a className="mono" href={explorerAddress(String(bound.payout))}>
                 {String(bound.payout)}
               </a>
-              . {String(bound.says)} <Link href={bound.bindTx as string}>proof tx</Link>
+              . {String(bound.says)} {typeof bound.bindTx === "string" && <Link href={bound.bindTx}>proof tx</Link>}
             </p>
           )}
         </li>
@@ -257,7 +257,7 @@ export default function TryPage() {
               <p>Claim: {String(results.pay.stored)}</p>
               <p>Agent, first run: {String(results.pay.firstRun)}</p>
               <p>
-                Approver co-signed: <Link href={results.pay.cosignTx as string}>tx</Link>
+                Approver co-signed{typeof results.pay.cosignTx === "string" ? <>: <Link href={results.pay.cosignTx}>tx</Link></> : " (earlier)"}
               </p>
               <p>Agent, second run: {String(results.pay.secondRun)}</p>
               {typeof results.pay.notPaid === "string" && <p>Not paid: {results.pay.notPaid}</p>}

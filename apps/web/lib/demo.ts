@@ -259,9 +259,9 @@ async function pay(session: string) {
     };
     claimId = earlier.claim_id as Hex;
     stored = "ESCALATED: First payment to a new or changed address needs a human co-sign.";
-    if (earlier.agent_action) firstRun = `${earlier.agent_action}: ${earlier.agent_reason}`;
+    if (earlier.agent_action === "escalate") firstRun = `escalate: ${earlier.agent_reason}`;
     if (earlier.status === "settled" && earlier.settle_tx) {
-      return { claimId, invoice, stored, firstRun: firstRun ?? "escalate", cosignTx: null, secondRun: "pay: Passes every rule, and a person co-signed this exact claim.", settleTx: explorerTx(earlier.settle_tx as Hex), receipt: `/receipt?tx=${earlier.settle_tx}`, notPaid: null };
+      return { claimId, invoice, stored, firstRun: firstRun ?? "escalate: First payment to a new or changed address needs a human co-sign.", cosignTx: null, secondRun: "pay: Passes every rule, and a person co-signed this exact claim.", settleTx: explorerTx(earlier.settle_tx as Hex), receipt: `/receipt?tx=${earlier.settle_tx}`, notPaid: null };
     }
   } else {
     const salt = await orgSalt(org);
