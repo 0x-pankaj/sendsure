@@ -260,12 +260,14 @@ export async function verifyPermit(req: PermitRequest): Promise<void> {
 }
 
 /**
- * Refuses an org its owner did not ask for. Anyone can call the factory and name any wallet as owner and
+ * Refuses an org that `signer` did not ask for. Anyone can call the factory and name any wallet as owner or as
  * treasury (Olympix finding 5.2.3), so `isMandate` and `treasury()` do not show whose agents and approvers
- * the org has. See orgTrust.ts.
+ * the org has. The signer must be the owner the org was created with, and the org must have been created
+ * through SendSure's relayer or from that owner's own wallet. See orgTrust.ts.
  */
 export async function assertOwnersOrg(
   org: Address,
+  signer: Address,
   lookup: TxLookup = chainLookup,
   catchUp: () => Promise<unknown> = () => indexerTick({ maxWindows: 3 }),
 ): Promise<void> {
@@ -284,10 +286,10 @@ export async function assertOwnersOrg(
   if (!row || row.creator === null) {
     throw new RelayError(503, "SendSure could not yet check how this org was created. Try again in a minute.", "OrgNotIndexed");
   }
-  if (!isOwnersOrg(row.creator, row.owner)) {
+  if (row.owner.toLowerCase() !== signer.toLowerCase() || !isOwnersOrg(row.creator, row.owner)) {
     throw new RelayError(
       400,
-      "This org was not created by its owner's wallet or through SendSure, so SendSure will not set a budget for it. Create your org on this page instead.",
+      "This wallet did not create this org, on SendSure or from the wallet itself, so SendSure will not set a budget for it. Create your org on this page instead.",
       "NotOwnersOrg",
     );
   }
@@ -297,15 +299,18 @@ export async function submitPermit(req: PermitRequest): Promise<RelayResult> {
   const { message: m, signature } = req;
   const wallet = relayer();
   try {
-    // Only budgets for SendSure orgs, and only from the org's own treasury.
-    const [isMandate, treasury] = await Promise.all([
+    // Only budgets for SendSure orgs, and only from a wallet that is both the org's treasury and its owner.
+    const [isMandate, treasury, owner] = await Promise.all([
       serverClient.readContract({ address: factory, abi: mandateFactoryAbi, functionName: "isMandate", args: [m.spender] }),
       serverClient.readContract({ address: m.spender, abi: mandateAbi, functionName: "treasury" }).catch(() => null),
+      serverClient.readContract({ address: m.spender, abi: mandateAbi, functionName: "owner" }).catch(() => null),
     ]);
     if (!isMandate) throw new RelayError(400, "That is not a SendSure org.", "NotOrg");
     if (treasury !== m.owner) throw new RelayError(400, "Only the org's treasury can set its budget.", "NotTreasury");
-    // And only for an org that treasury's owner asked for, not one a stranger created in its name.
-    await assertOwnersOrg(m.spender);
+    // A stranger can own an org that names someone else's wallet as its treasury: its agents and approvers
+    // would be the stranger's. So the wallet must also be the owner, now and when the org was created.
+    if (owner !== m.owner) throw new RelayError(400, "Only the wallet that owns this org can set its budget here.", "NotOwner");
+    await assertOwnersOrg(m.spender, m.owner);
     const { r, s, v, yParity } = parseSignature(signature);
     const { request } = await serverClient.simulateContract({
       account: wallet.account,

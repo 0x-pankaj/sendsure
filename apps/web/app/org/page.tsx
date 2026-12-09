@@ -474,6 +474,12 @@ function OrgView(props: { org: SavedOrg; signer: Signer; onChange: (org: SavedOr
           )}
         </dl>
         {loadError && <p className="notice">{loadError}</p>}
+        {view && !same(view.owner, signer.address) && (
+          <p className="notice" role="alert">
+            On {NETWORK_NAME}, this org is owned by <span className="mono">{view.owner}</span>, not by your wallet. Do not set a
+            budget for it: its agents and approvers are not yours.
+          </p>
+        )}
         {view && view.treasuryBalance < view.caps.claimMax && (
           <p className="notice warn">
             Your wallet holds {formatUsdc(view.treasuryBalance)} USDC: that is what SendSure can pay from
@@ -495,7 +501,7 @@ function OrgView(props: { org: SavedOrg; signer: Signer; onChange: (org: SavedOr
         </p>
       </div>
 
-      {view && <Budget org={org} view={view} signer={signer} onDone={refresh} />}
+      {view && same(view.owner, signer.address) && <Budget org={org} view={view} signer={signer} onDone={refresh} />}
       <Invites
         org={org}
         signer={signer}
@@ -753,6 +759,12 @@ function Backup(props: { signer: Signer; org: SavedOrg | null; onImport: (org: S
       }
       if (!same(o.owner, signer.address))
         throw new Error(`That org belongs to ${short(o.owner)}; connect that wallet to use it.`);
+      // The file only claims an owner. Anyone can create an org that names your wallet as its treasury, so check
+      // who owns it on the chain before showing it as yours.
+      const onChain = await readMandate(publicClient, o.org).catch(() => null);
+      if (!onChain) throw new Error(`Could not read that org on ${NETWORK_NAME}. Check the file and try again.`);
+      if (!same(onChain.owner, signer.address))
+        throw new Error(`On ${NETWORK_NAME}, that org is owned by ${short(onChain.owner)}, not by this wallet.`);
       onImport(o);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not read that file.");

@@ -73,32 +73,46 @@ describe("whose org is it (Olympix finding 5.2.3)", () => {
 
 describe("the budget relay refuses an org its owner did not ask for", () => {
   it("accepts an org made on SendSure or by the owner's own wallet", async () => {
-    await expect(assertOwnersOrg(org(1), lookup, noCatchUp)).resolves.toBeUndefined();
-    await expect(assertOwnersOrg(org(2), lookup, noCatchUp)).resolves.toBeUndefined();
+    await expect(assertOwnersOrg(org(1), VICTIM, lookup, noCatchUp)).resolves.toBeUndefined();
+    await expect(assertOwnersOrg(org(2), VICTIM, lookup, noCatchUp)).resolves.toBeUndefined();
   });
 
   it("refuses an org a stranger created, or one made through another contract", async () => {
-    await expect(assertOwnersOrg(org(3), lookup, noCatchUp)).rejects.toMatchObject({ status: 400, code: "NotOwnersOrg" });
-    await expect(assertOwnersOrg(org(4), lookup, noCatchUp)).rejects.toMatchObject({ status: 400, code: "NotOwnersOrg" });
+    await expect(assertOwnersOrg(org(3), VICTIM, lookup, noCatchUp)).rejects.toMatchObject({ status: 400, code: "NotOwnersOrg" });
+    await expect(assertOwnersOrg(org(4), VICTIM, lookup, noCatchUp)).rejects.toMatchObject({ status: 400, code: "NotOwnersOrg" });
+  });
+
+  it("refuses a stranger's own org that only names the wallet as its treasury", async () => {
+    // The stranger is the owner and sent the creating transaction: a real org, but not the victim's.
+    await db.run(
+      "INSERT INTO chain_orgs (org, owner, treasury, tier, block, tx) VALUES (?, ?, ?, 1, 70, ?)",
+      org(8),
+      STRANGER,
+      VICTIM,
+      tx(3),
+    );
+    await expect(assertOwnersOrg(org(8), VICTIM, lookup, noCatchUp)).rejects.toMatchObject({ status: 400, code: "NotOwnersOrg" });
+    await expect(assertOwnersOrg(org(8), STRANGER, lookup, noCatchUp)).resolves.toBeUndefined(); // it is the stranger's
+    expect((await ownersOrgs(db, VICTIM)).map((o) => o.org)).not.toContain(org(8));
   });
 
   it("refuses for now when it cannot tell, and never guesses", async () => {
-    await expect(assertOwnersOrg(org(5), lookup, noCatchUp)).rejects.toMatchObject({ status: 503, code: "OrgNotIndexed" });
-    await expect(assertOwnersOrg(org(99), lookup, noCatchUp)).rejects.toMatchObject({ status: 503, code: "OrgNotIndexed" });
+    await expect(assertOwnersOrg(org(5), VICTIM, lookup, noCatchUp)).rejects.toMatchObject({ status: 503, code: "OrgNotIndexed" });
+    await expect(assertOwnersOrg(org(99), VICTIM, lookup, noCatchUp)).rejects.toMatchObject({ status: 503, code: "OrgNotIndexed" });
   });
 
   it("catches the index up once for an org it has not seen", async () => {
     const indexerFindsIt = async () => {
       await db.run("INSERT INTO chain_orgs (org, owner, treasury, tier, block, tx) VALUES (?, ?, ?, 1, 50, ?)", org(6), VICTIM, VICTIM, tx(2));
     };
-    await expect(assertOwnersOrg(org(6), lookup, indexerFindsIt)).resolves.toBeUndefined();
+    await expect(assertOwnersOrg(org(6), VICTIM, lookup, indexerFindsIt)).resolves.toBeUndefined();
   });
 
   it("knows an org the relayer just created without asking the chain", async () => {
     await recordRelayedOrg(db, { org: org(7), owner: VICTIM, treasury: VICTIM, tier: 1, block: 60, tx: tx(7), sender: SENDSURE_RELAYER });
-    await expect(assertOwnersOrg(org(7), neverAsked, noCatchUp)).resolves.toBeUndefined();
+    await expect(assertOwnersOrg(org(7), VICTIM, neverAsked, noCatchUp)).resolves.toBeUndefined();
     // If the indexer had stored the row first, the relayer's record does not overwrite it.
     await recordRelayedOrg(db, { org: org(3), owner: VICTIM, treasury: VICTIM, tier: 1, block: 13, tx: tx(3), sender: SENDSURE_RELAYER });
-    await expect(assertOwnersOrg(org(3), lookup, noCatchUp)).rejects.toMatchObject({ code: "NotOwnersOrg" });
+    await expect(assertOwnersOrg(org(3), VICTIM, lookup, noCatchUp)).rejects.toMatchObject({ code: "NotOwnersOrg" });
   });
 });
