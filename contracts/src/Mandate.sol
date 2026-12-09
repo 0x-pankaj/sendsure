@@ -18,10 +18,15 @@ import {IFiatTokenBlocklist} from "./interfaces/IFiatTokenBlocklist.sol";
 ///           - the claim is signed by that payout key (or submitted on-chain from it);
 ///           - the invoice reference was never paid before, and the claim is not expired or replayed;
 ///           - the amount fits the per-claim max, the per-payee and org caps for the period (caps start at 0);
-///           - the treasury's allowance and balance cover it, and neither side is on the token's blocklist;
-///           - an approver has co-signed on-chain when the claim is above the threshold, goes to a new or
-///             changed payout, or goes to a payer-attested address.
+///           - the treasury's allowance and balance cover it; the payee, the treasury and this contract are
+///             not on the token's blocklist; and the token is not paused;
+///           - an approver has co-signed on-chain, for the payout address and binding version it was
+///             shown, when the claim is above the threshold, goes to a new or changed payout, or goes to a
+///             payer-attested address.
 ///         `check()` runs the exact same rules without moving anything (an honest dry run).
+/// @dev    The co-sign is a person's check on the agent. It is not a check on the owner: the owner is the
+///         payer, appoints the approvers and may be one itself. What bounds a Mandate, whoever holds the
+///         owner key, is the allowance the treasury gave it.
 /// @custom:upgrade-strategy Not upgradeable. Each Mandate is a fixed EIP-1167 clone of one immutable
 ///         implementation; nothing can change its code or its registry. A fix means a new factory and new
 ///         Mandates: the owner moves to the new Mandate, the treasury revokes the old allowance and grants a
