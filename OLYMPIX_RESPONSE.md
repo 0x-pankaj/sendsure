@@ -106,6 +106,8 @@ human approver or the payee's own wallet signature." We withdraw that sentence. 
 - Every step emits an event (`Revoked`, `SlotOpened`, `Bound` with tier ATTESTED, `ApproverSet`, `Cosigned`).
 
 [`contracts/README.md`][readme] now says this under "Who can do what", and so does the Mandate's NatSpec.
+The same correction is on the `mainnet` branch ([`3f0a2e8`][g3]): in its contracts README and in the roles
+table of `OLYMPIX_CONTEXT.md`, the context page you were given.
 
 Three fixes for other issues narrow what a mistake or a stolen approver key can do, without changing the
 owner's role: 5.1.3 (a co-sign names its binding), 5.2.4 (a removed approver's co-signs are retired) and
@@ -303,3 +305,4 @@ fail.
 [c525]: https://github.com/0x-pankaj/sendsure/commit/2bbfc68c0d969669ba9ec5883b27e4256176f17e
 [g1]: https://github.com/0x-pankaj/sendsure/commit/51fa72c
 [g2]: https://github.com/0x-pankaj/sendsure/commit/3b54e0b
+[g3]: https://github.com/0x-pankaj/sendsure/commit/3f0a2e8
