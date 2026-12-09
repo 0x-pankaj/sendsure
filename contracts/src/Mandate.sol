@@ -197,6 +197,7 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
     error BadSequence();
     error AlreadySettledError();
     error RefInUse();
+    error BindingChanged();
 
     // ------------------------------------------------------------------ setup
 
@@ -321,12 +322,23 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
         return (e.outcome, e.reason, claimId, obligationId, e.payout);
     }
 
-    /// @notice An approver approves this exact claim (payee, token, amount, invoice ref, nonce) on-chain.
-    function cosign(bytes calldata claim) external onlyApprover {
+    /// @notice An approver approves this exact claim (payee, token, amount, invoice ref, nonce) on-chain,
+    ///         for the payout address and binding version the approver was shown.
+    /// @dev The claim does not name the payout address. So the approver states the binding it reviewed, and
+    ///      the co-sign is refused if the payee's binding is no longer exactly that one, is not bound, or
+    ///      has a change pending. Otherwise a co-sign sent for one address could attach to another address
+    ///      that was bound just before the co-sign was included.
+    /// @param expectedPayout the payout address the approver reviewed
+    /// @param expectedVersion the binding version the approver reviewed
+    function cosign(bytes calldata claim, address expectedPayout, uint32 expectedVersion) external onlyApprover {
         Claim memory c = abi.decode(claim, (Claim));
         bytes32 claimId = claimIdOf(c);
         if (settled[obligationIdOf(c.payeeRef, c.refHash)]) revert AlreadySettledError();
         PayeeRegistry.PayeeInfo memory p = registry.payeeOf(address(this), c.payeeRef);
+        if (
+            p.state != PayeeRegistry.State.BOUND || p.changePending || p.payout != expectedPayout
+                || p.version != expectedVersion
+        ) revert BindingChanged();
         cosignedBy[claimId] = msg.sender;
         cosignedFor[claimId] = _bindingKey(p.payout, p.version);
         emit Cosigned(claimId, c.payeeRef, c.token, c.amount, msg.sender);

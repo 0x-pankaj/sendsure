@@ -99,7 +99,7 @@ contract MandateTest is Base {
 
         vm.prank(agent);
         vm.expectRevert(Mandate.NotApprover.selector);
-        mandate.cosign(abi.encode(c));
+        mandate.cosign(abi.encode(c), payee, 1);
 
         (Mandate.Outcome o, Mandate.Reason r) = _settle(mandate, c, sig);
         assertOutcome(o, r, ESCALATED, Mandate.Reason.NEEDS_COSIGN_ABOVE_THRESHOLD);
@@ -126,7 +126,7 @@ contract MandateTest is Base {
         // An approver cannot even co-sign a second amount for an invoice that is already paid.
         vm.prank(approver);
         vm.expectRevert(Mandate.AlreadySettledError.selector);
-        mandate.cosign(abi.encode(c));
+        mandate.cosign(abi.encode(c), payee, 1);
         (Mandate.Outcome o, Mandate.Reason r) = _settle(mandate, c, _signClaim(mandate, c, PAYEE_PK));
         assertOutcome(o, r, REFUSED, Mandate.Reason.DUPLICATE_REF);
     }
@@ -139,8 +139,7 @@ contract MandateTest is Base {
         _onboard(m, payeeRef, PAYEE_PK);
 
         Mandate.Claim memory c = _claim(payeeRef, 1e6, "INV-1", 1);
-        vm.prank(approver);
-        m.cosign(abi.encode(c));
+        _cosign(m, c);
         (Mandate.Outcome o, Mandate.Reason r) = _settle(m, c, _signClaim(m, c, PAYEE_PK));
         assertOutcome(o, r, REFUSED, Mandate.Reason.OVER_CLAIM_MAX);
 
@@ -205,8 +204,7 @@ contract MandateTest is Base {
         _onboard(other, payeeRef, PAYEE_PK);
         Mandate.Claim memory c = _claim(payeeRef, 100e6, "INV-001", 1);
         bytes memory sigForFirstOrg = _signClaim(mandate, c, PAYEE_PK);
-        vm.prank(approver);
-        other.cosign(abi.encode(c));
+        _cosign(other, c);
         (Mandate.Outcome o, Mandate.Reason r) = _settle(other, c, sigForFirstOrg);
         assertOutcome(o, r, REFUSED, Mandate.Reason.BAD_SIGNATURE);
     }

@@ -78,7 +78,11 @@ contract OlympixReviewTest is Base {
     function test_F01_CosignBeforeBindingDoesNotApplyToLaterBinding() public {
         bytes32 ref2 = keccak256(abi.encode(SALT, "vendor:late-joiner"));
         Mandate.Claim memory c = _claim(ref2, 500e6, "INV-F01C", 1);
-        _cosign(mandate, c); // payee has no slot yet
+        // The payee has no slot yet. Since the fix for Olympix 5.1.3 a co-sign names the binding it is for, so
+        // there is nothing to co-sign.
+        vm.prank(approver);
+        vm.expectRevert(Mandate.BindingChanged.selector);
+        mandate.cosign(abi.encode(c), address(0), 0);
 
         _openSlot(mandate, ref2);
         _bindWithSig(mandate, ref2, NEW_PAYEE_PK, 77);

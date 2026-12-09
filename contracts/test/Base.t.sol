@@ -180,9 +180,11 @@ abstract contract Base is Test {
         (o, r,,,) = m.check(abi.encode(c), payeeSig);
     }
 
+    /// The approver co-signs the claim for the payee's binding as it is right now.
     function _cosign(Mandate m, Mandate.Claim memory c) internal {
+        PayeeRegistry.PayeeInfo memory p = registry.payeeOf(address(m), c.payeeRef);
         vm.prank(approver);
-        m.cosign(abi.encode(c));
+        m.cosign(abi.encode(c), p.payout, p.version);
     }
 
     function assertOutcome(Mandate.Outcome o, Mandate.Reason r, Mandate.Outcome eo, Mandate.Reason er) internal pure {

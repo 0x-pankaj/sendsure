@@ -25,6 +25,7 @@ contract Handler is Test {
     uint256 public ghostPaid;
     uint256[] public periodsSeen;
     uint256 public nonceCounter;
+    uint256 public cosigns;
     mapping(uint256 reason => uint256 count) public reasonCount;
 
     constructor(
@@ -70,8 +71,11 @@ contract Handler is Test {
         uint256 signer = forge ? 0xBAD : pks[who];
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(signer, mandate.claimIdOf(c));
         if (withCosign) {
+            PayeeRegistry.PayeeInfo memory seen = registry.payeeOf(address(mandate), refs[who]);
             vm.prank(approver);
-            try mandate.cosign(abi.encode(c)) {} catch {}
+            try mandate.cosign(abi.encode(c), seen.payout, seen.version) {
+                cosigns++;
+            } catch {}
         }
         address payout = registry.payeeOf(address(mandate), refs[who]).payout;
         uint256 before = usdc.balanceOf(payout);
@@ -133,8 +137,10 @@ contract MandateInvariantTest is Base {
         targetSelector(FuzzSelector({addr: address(handler), selectors: selectors}));
     }
 
-    /// Proves the runs are not vacuous: record how much was actually paid in each run.
+    /// Proves the runs are not vacuous: record how much was actually paid in each run, and fail if the
+    /// handler's co-signs never went through (they sit in a try/catch, so a broken call would be silent).
     function afterInvariant() external view {
+        assertGt(handler.cosigns(), 0, "the handler never managed to co-sign");
         console.log(
             "settled payments in this run:", handler.settledCount(), "total paid (USDC units):", handler.ghostPaid()
         );

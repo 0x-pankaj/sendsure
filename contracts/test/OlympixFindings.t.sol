@@ -119,6 +119,69 @@ contract OlympixFindingsTest is Base {
         mandate.reopenSlots(refs, keys);
     }
 
+    // ------------------------------------------------------------------ 5.1.3 co-sign bound to what the approver saw
+
+    /// The report's first scenario: the approver reviews (payee, version 1) and sends the co-sign. A revoke
+    /// and a new bind land first.
+    function test_513_ACosignForAnOldBindingIsRefusedAfterARebind() public {
+        _onboard(mandate, payeeRef, PAYEE_PK);
+        Mandate.Claim memory c = _claim(payeeRef, 1_000e6, "INV-RACE-REBIND", 1);
+
+        vm.prank(owner);
+        mandate.revokePayee(payeeRef);
+        _openSlot(mandate, payeeRef);
+        _bindWithSig(mandate, payeeRef, ATTACKER_PK, 9); // another address is bound now
+
+        vm.prank(approver);
+        vm.expectRevert(Mandate.BindingChanged.selector);
+        mandate.cosign(abi.encode(c), payee, 1);
+        assertEq(mandate.cosignedBy(mandate.claimIdOf(c)), address(0), "nothing was recorded");
+
+        vm.warp(block.timestamp + FIRST_BIND_COOLDOWN);
+        (Mandate.Outcome o, Mandate.Reason r) = _settle(mandate, c, _signClaim(mandate, c, ATTACKER_PK));
+        assertOutcome(o, r, Mandate.Outcome.ESCALATED, Mandate.Reason.NEEDS_COSIGN_NEW_PAYOUT);
+        assertEq(usdc.balanceOf(attacker), 0);
+    }
+
+    /// The report's second scenario: a payout change matures between the review and the co-sign.
+    function test_513_ACosignForAnOldBindingIsRefusedAfterAMaturedChange() public {
+        _onboard(mandate, payeeRef, PAYEE_PK);
+        Mandate.Claim memory c = _claim(payeeRef, 1_000e6, "INV-RACE-CHANGE", 1);
+        uint64 pendingAt = _requestChange(11);
+
+        vm.prank(approver);
+        vm.expectRevert(Mandate.BindingChanged.selector);
+        mandate.cosign(abi.encode(c), payee, 1); // refused while the change is pending
+
+        vm.warp(pendingAt);
+        vm.prank(approver);
+        vm.expectRevert(Mandate.BindingChanged.selector);
+        mandate.cosign(abi.encode(c), payee, 1); // and once it has matured
+        assertEq(usdc.balanceOf(newPayee), 0);
+
+        // Only a co-sign for the address the approver now sees releases the payment.
+        vm.prank(approver);
+        mandate.cosign(abi.encode(c), newPayee, 2);
+        (Mandate.Outcome o,) = _settle(mandate, c, _signClaim(mandate, c, NEW_PAYEE_PK));
+        assertEq(uint256(o), uint256(Mandate.Outcome.PAYABLE));
+        assertEq(usdc.balanceOf(newPayee), 1_000e6);
+    }
+
+    function test_513_ACosignMustNameTheCurrentBinding() public {
+        _onboard(mandate, payeeRef, PAYEE_PK);
+        bytes memory claim = abi.encode(_claim(payeeRef, 1_000e6, "INV-1", 1));
+
+        vm.startPrank(approver);
+        vm.expectRevert(Mandate.BindingChanged.selector);
+        mandate.cosign(claim, attacker, 1); // the wrong address
+        vm.expectRevert(Mandate.BindingChanged.selector);
+        mandate.cosign(claim, payee, 2); // the wrong version
+        mandate.freezePayee(payeeRef);
+        vm.expectRevert(Mandate.BindingChanged.selector);
+        mandate.cosign(claim, payee, 1); // a frozen payee
+        vm.stopPrank();
+    }
+
     // ------------------------------------------------------------------ 5.2.1 public payeeRef, slot squatting (our F-05)
 
     /// The report's attack path: read the reference from the SlotOpened event and bind first. Without the
