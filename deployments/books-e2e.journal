@@ -1,5 +1,5 @@
 ; SendSure books: SendSure e2e sandbox org
-; Org 0x4e025415985FDAf31BEcb31C4cF866e9A22F25a3 on Arc testnet. Treasury 0x88095E2E3Df046b15Bb0cb2A025507E176c9ed3c.
+; Org 0xB76A4049F8CE3f4e3C86d8F52ab78aF7EEA73543 on Arc testnet. Treasury 0x1Bf2DD437f4eaad3044f1c5dd9334c712ae1600f.
 ; Each payment carries its claim id, the agent's decision hash and its Arc transaction.
 ; Balances come from the chain; movements outside SendSure are computed from them, never guessed.
 
@@ -9,17 +9,17 @@ account Assets:Arc:Treasury
 account Equity:Treasury-Other-Flows
 account Expenses:Contractors:Test-payee
 
-2026-12-06 * Treasury | Movements outside SendSure (deposits, gas, other transfers), from the chain balance
-    Assets:Arc:Treasury  0.698546 USDC
+2026-12-09 * Treasury | Movements outside SendSure (deposits, gas, other transfers), from the chain balance
+    Assets:Arc:Treasury  0.698749 USDC
     Equity:Treasury-Other-Flows
 
-2026-12-06 * Test payee | INV-A
-    ; arc-tx: 0xbb100ab0b037060124562aad48ab17aef0d8c1a844db677db3455183aca676df
-    ; claim-id: 0x66c92db1d88f1b89e856dfa51cdebcc7f4fc49d56224daea5022d50360eb2279
-    ; decision-hash: 0xb325356fc5bcc5691c26156a728f0491cee62a61260702c5274b834dc71d38b2
-    ; payout: 0xdB2fF84949a21685265dCdCA6250105428f61834
+2026-12-09 * Test payee | INV-A
+    ; arc-tx: 0xa806211dfc7f8f1f6c160bad4e915ef58ad4b41703a8138f537fc1c81e99a4a7
+    ; claim-id: 0x673494db41dba6260f3155bd4930dc56335cd3a66fc586ad40c7c74a690da18c
+    ; decision-hash: 0x96fe38ec83b2088a94a81a3b267d12f710cec29c64f5775b32e1f09b93d1ae92
+    ; payout: 0x6697432F35B02cE92d74B31e113421c7154C802C
     Expenses:Contractors:Test-payee  0.300000 USDC
     Assets:Arc:Treasury  -0.300000 USDC
 
-2026-12-06 * Treasury | Closing balance from the chain, block 75873452
-    Assets:Arc:Treasury  0 USDC = 0.398546 USDC
+2026-12-09 * Treasury | Closing balance from the chain, block 76392079
+    Assets:Arc:Treasury  0 USDC = 0.398749 USDC
