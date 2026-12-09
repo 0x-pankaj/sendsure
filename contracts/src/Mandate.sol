@@ -386,9 +386,17 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
 
     // ------------------------------------------------------------------ payees (this org's slots in the registry)
 
+    /// @notice Open slots for payees that have none yet. An agent may do this: binding still needs the
+    ///         invite key, and the first payment to any binding still needs a co-sign.
     /// @param inviteKeys the address of a fresh one-time invite key for each slot (see PayeeRegistry.openSlots)
     function openSlots(bytes32[] calldata payeeRefs, address[] calldata inviteKeys) external onlyOwnerOrAgent {
         registry.openSlots(payeeRefs, inviteKeys);
+    }
+
+    /// @notice Re-open slots that were revoked. Only the owner: an agent cannot revoke, so it must not be
+    ///         able to undo a revocation made by the owner or an approver.
+    function reopenSlots(bytes32[] calldata payeeRefs, address[] calldata inviteKeys) external onlyOwner {
+        registry.reopenSlots(payeeRefs, inviteKeys);
     }
 
     function freezePayee(bytes32 payeeRef) external onlyOwnerOrApprover {

@@ -207,10 +207,21 @@ contract PayeeRegistry is EIP712 {
     ///      creates a fresh key pair per invite, puts the address here and sends the private key to the payee
     ///      inside the invite link. Binding needs that key's signature over the payout address.
     function openSlots(bytes32[] calldata payeeRefs, address[] calldata inviteKeys) external onlyOrg {
+        _openSlots(payeeRefs, inviteKeys, State.NONE);
+    }
+
+    /// @notice Re-open revoked slots for a new invite, each with a fresh invite key.
+    /// @dev A separate call from `openSlots`, so an org can let fewer roles undo a revocation than open a
+    ///      new slot. A Mandate lets its agents open new slots but only its owner re-open a revoked one.
+    function reopenSlots(bytes32[] calldata payeeRefs, address[] calldata inviteKeys) external onlyOrg {
+        _openSlots(payeeRefs, inviteKeys, State.REVOKED);
+    }
+
+    function _openSlots(bytes32[] calldata payeeRefs, address[] calldata inviteKeys, State from) private {
         if (payeeRefs.length != inviteKeys.length) revert BadInvite();
         for (uint256 i; i < payeeRefs.length; ++i) {
             Binding storage b = _bindings[msg.sender][payeeRefs[i]];
-            if (b.state != State.NONE && b.state != State.REVOKED) revert BadState(b.state);
+            if (b.state != from) revert BadState(b.state);
             if (inviteKeys[i] == address(0)) revert ZeroAddress();
             b.state = State.OPEN;
             b.inviteKey = inviteKeys[i];
@@ -259,7 +270,8 @@ contract PayeeRegistry is EIP712 {
         emit Unfrozen(msg.sender, payeeRef);
     }
 
-    /// @notice Revoke a binding. Recovery is a new invite: the org re-opens the slot and the payee binds again.
+    /// @notice Revoke a binding. Recovery is a new invite: the org re-opens the slot (`reopenSlots`) and the
+    ///         payee binds again.
     /// @dev A matured change is written first, and the version moves on, so a version that views have already
     ///      reported (and a Mandate may have paid under) is never issued to a later binding.
     function revoke(bytes32 payeeRef) external onlyOrg {

@@ -26,6 +26,8 @@ contract AccessTest is Base {
         vm.expectRevert(PayeeRegistry.NotOrg.selector);
         registry.openSlots(refs, keys);
         vm.expectRevert(PayeeRegistry.NotOrg.selector);
+        registry.reopenSlots(refs, keys);
+        vm.expectRevert(PayeeRegistry.NotOrg.selector);
         registry.attest(payeeRef, payee, 0);
         vm.expectRevert(PayeeRegistry.NotOrg.selector);
         registry.setAnchors(payeeRef, 1);
@@ -143,6 +145,8 @@ contract AccessTest is Base {
             vm.startPrank(others[i]);
             vm.expectRevert(Mandate.NotOwner.selector);
             mandate.unfreezePayee(payeeRef);
+            vm.expectRevert(Mandate.NotOwner.selector);
+            mandate.reopenSlots(refs, keys);
             vm.expectRevert(Mandate.NotOwner.selector);
             mandate.attestPayee(newRef, somePayout, 0);
             vm.expectRevert(Mandate.NotOwner.selector);

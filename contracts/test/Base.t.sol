@@ -107,9 +107,12 @@ abstract contract Base is Test {
         keys[0] = vm.addr(_inviteKey(ref));
     }
 
+    /// Open a slot as the owner: a new one, or again after a revocation.
     function _openSlot(Mandate m, bytes32 ref) internal {
+        bool revoked = registry.payeeOf(address(m), ref).state == PayeeRegistry.State.REVOKED;
         vm.prank(owner);
-        m.openSlots(_one(ref), _inviteKeys(ref));
+        if (revoked) m.reopenSlots(_one(ref), _inviteKeys(ref));
+        else m.openSlots(_one(ref), _inviteKeys(ref));
     }
 
     /// The invite key's signature that lets `payout` bind the slot at its current version.

@@ -72,6 +72,53 @@ contract OlympixFindingsTest is Base {
         assertEq(registry.bindingOf(address(mandate), payeeRef).version, 1);
     }
 
+    // ------------------------------------------------------------------ 5.1.2 agent reopens revoked slots
+
+    /// The report's attack path: the owner revokes a payee and a compromised agent re-opens the slot.
+    function test_512_AnAgentCannotReopenARevokedSlot() public {
+        _onboard(mandate, payeeRef, PAYEE_PK);
+        vm.prank(owner);
+        mandate.revokePayee(payeeRef);
+
+        bytes32[] memory refs = _one(payeeRef);
+        address[] memory keys = _inviteKeys(payeeRef);
+        vm.prank(agent);
+        vm.expectRevert(abi.encodeWithSelector(PayeeRegistry.BadState.selector, PayeeRegistry.State.REVOKED));
+        mandate.openSlots(refs, keys); // opening is only for slots never used
+        vm.prank(agent);
+        vm.expectRevert(Mandate.NotOwner.selector);
+        mandate.reopenSlots(refs, keys);
+        vm.prank(approver);
+        vm.expectRevert(Mandate.NotOwner.selector);
+        mandate.reopenSlots(refs, keys);
+        assertEq(uint256(registry.payeeOf(address(mandate), payeeRef).state), uint256(PayeeRegistry.State.REVOKED));
+
+        vm.prank(owner);
+        mandate.reopenSlots(refs, keys);
+        assertEq(uint256(registry.payeeOf(address(mandate), payeeRef).state), uint256(PayeeRegistry.State.OPEN));
+    }
+
+    function test_512_ReopenIsOnlyForRevokedSlots() public {
+        bytes32[] memory refs = _one(payeeRef);
+        address[] memory keys = _inviteKeys(payeeRef);
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(PayeeRegistry.BadState.selector, PayeeRegistry.State.NONE));
+        mandate.reopenSlots(refs, keys);
+
+        _openSlot(mandate, payeeRef);
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(PayeeRegistry.BadState.selector, PayeeRegistry.State.OPEN));
+        mandate.reopenSlots(refs, keys);
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(PayeeRegistry.BadState.selector, PayeeRegistry.State.OPEN));
+        mandate.openSlots(refs, keys); // and an open slot cannot be opened again with another key
+
+        _bindWithSig(mandate, payeeRef, PAYEE_PK, 1);
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(PayeeRegistry.BadState.selector, PayeeRegistry.State.BOUND));
+        mandate.reopenSlots(refs, keys);
+    }
+
     // ------------------------------------------------------------------ 5.2.1 public payeeRef, slot squatting (our F-05)
 
     /// The report's attack path: read the reference from the SlotOpened event and bind first. Without the
