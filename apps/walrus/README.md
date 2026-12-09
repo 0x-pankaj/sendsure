@@ -149,11 +149,13 @@ pnpm --filter @sendsure/walrus test
   minute. Reads now go to the fast six first, with timeouts.
 - **One Sui key, one queue.** The agent's PublisherCap and gas coin are owned objects, so two writes signed at the
   same moment conflict. All Morse writes go through a single Durable Object.
-- **One RPC for sending on Arc.** From a Cloudflare Worker, Arc's public testnet RPC answers
-  `eth_sendRawTransaction` with "Request exceeds defined limit", and provider RPCs don't share pending
-  transactions: a nonce read from one and a send through another lost a transaction on Dec 9. Sends and nonce reads
-  now use one provider; reads may fall back ([`apps/web/lib/relayer.ts`](../web/lib/relayer.ts)). The demo steps go
-  on only when Arc shows each step done, and a second click resumes instead of failing.
+- **One RPC for sending on Arc.** What we saw on Dec 9: from our Cloudflare Worker, Arc's public testnet RPC
+  answered `eth_sendRawTransaction` with -32005 "Request exceeds defined limit" (its rate-limit error), so sends
+  went out through a fallback provider, and one of them, sent while another flow used the same key, was accepted
+  and never mined. Our reading (not proven): providers don't share pending transactions, so a nonce read from one
+  and a send through another can strand a transaction. Sends and nonce reads now use one provider; reads may fall
+  back ([`apps/web/lib/relayer.ts`](../web/lib/relayer.ts)). The demo steps go on only when Arc shows each step
+  done, and a second click, or a reload half-way, resumes instead of failing (tested live in Chromium and WebKit).
 - Morse rejects non-deletable blobs (`entry::EBlobNotDeletable`, "platform policy"). For an audit log, a blob the
   writer cannot delete would be stronger. Here, deleting one would leave an Arc hash with no matching revision,
   which the verifier reports.
