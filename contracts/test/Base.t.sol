@@ -20,6 +20,8 @@ abstract contract Base is Test {
     address internal agentFallback = makeAddr("agentFallback");
     address internal approver = makeAddr("approver");
 
+    /// The key behind `owner`: makeAddr("owner") derives the address from this number.
+    uint256 internal constant OWNER_PK = uint256(keccak256("owner"));
     uint256 internal constant PAYEE_PK = 0xA11CE;
     uint256 internal constant NEW_PAYEE_PK = 0xA11CE2;
     uint256 internal constant ATTACKER_PK = 0xBAD;
@@ -74,9 +76,10 @@ abstract contract Base is Test {
         tokens[0] = address(usdc);
         Mandate.Caps[] memory caps = new Mandate.Caps[](1);
         caps[0] = k;
+        // A Mandate starts with its owner as treasury (see MandateFactory). _createMandate then moves it.
         p = Mandate.InitParams({
             owner: owner,
-            treasury: treasury,
+            treasury: owner,
             agents: agents,
             approvers: approvers,
             tokens: tokens,
@@ -88,8 +91,19 @@ abstract contract Base is Test {
         });
     }
 
-    function _createMandate(Mandate.Caps memory k) internal returns (Mandate) {
-        return Mandate(factory.createMandate(_params(k)));
+    /// Create a Mandate the way its owner would: from the owner's own address.
+    function _create(Mandate.InitParams memory p) internal returns (address) {
+        vm.prank(p.owner);
+        return factory.createMandate(p);
+    }
+
+    /// A Mandate whose treasury is a separate wallet: the owner proposes it and it accepts.
+    function _createMandate(Mandate.Caps memory k) internal returns (Mandate m) {
+        m = Mandate(_create(_params(k)));
+        vm.prank(owner);
+        m.setTreasury(treasury);
+        vm.prank(treasury);
+        m.acceptTreasury();
     }
 
     /// The one-time invite key of a slot. Tests derive it from the reference, so any helper can sign with it.

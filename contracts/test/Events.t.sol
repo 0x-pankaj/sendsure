@@ -57,10 +57,10 @@ contract EventsTest is Base {
         _expect(address(registry));
         emit PayeeRegistry.OrgRegistered(org, FIRST_BIND_COOLDOWN, CHANGE_COOLDOWN);
         _expect(org);
-        emit Mandate.Initialized(owner, treasury, 1);
+        emit Mandate.Initialized(owner, owner, 1);
         _expect(address(factory));
-        emit MandateFactory.MandateCreated(org, owner, treasury, 1);
-        assertEq(factory.createMandate(_params(k)), org);
+        emit MandateFactory.MandateCreated(org, owner, owner, 1);
+        assertEq(_create(_params(k)), org);
     }
 
     // ------------------------------------------------------------------ registry
@@ -265,7 +265,7 @@ contract EventsTest is Base {
 
         address newTreasury = makeAddr("newTreasury");
         _expect(address(mandate));
-        emit Mandate.TreasurySet(newTreasury);
+        emit Mandate.TreasuryProposed(newTreasury);
         mandate.setTreasury(newTreasury);
 
         address newOwner = makeAddr("newOwner");
@@ -273,6 +273,11 @@ contract EventsTest is Base {
         emit Mandate.OwnershipTransferStarted(owner, newOwner);
         mandate.transferOwnership(newOwner);
         vm.stopPrank();
+
+        _expect(address(mandate));
+        emit Mandate.TreasurySet(newTreasury);
+        vm.prank(newTreasury);
+        mandate.acceptTreasury();
 
         _expect(address(mandate));
         emit Mandate.OwnershipTransferred(owner, newOwner);

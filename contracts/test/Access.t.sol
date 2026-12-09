@@ -301,6 +301,19 @@ contract AccessTest is Base {
         mandate.setTreasury(agent);
         mandate.setTreasury(next);
         vm.stopPrank();
+        assertEq(mandate.treasury(), treasury, "a proposal alone changes nothing");
+        assertEq(mandate.pendingTreasury(), next);
+
+        vm.prank(stranger);
+        vm.expectRevert(Mandate.NotTreasury.selector);
+        mandate.acceptTreasury();
+        vm.prank(owner);
+        vm.expectRevert(Mandate.NotTreasury.selector);
+        mandate.acceptTreasury(); // not even the owner can accept for it
+
+        vm.prank(next);
+        mandate.acceptTreasury();
         assertEq(mandate.treasury(), next);
+        assertEq(mandate.pendingTreasury(), address(0));
     }
 }

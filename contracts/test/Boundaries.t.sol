@@ -41,77 +41,73 @@ contract BoundariesTest is Base {
     function test_CooldownsMustBeInsideTheRegistrysBounds() public {
         Mandate.InitParams memory p = _params(defaultCaps());
         p.firstBindCooldown = 1 days; // the longest allowed
-        factory.createMandate(p);
+        _create(p);
         p.firstBindCooldown = 1 days + 1;
         vm.expectRevert(PayeeRegistry.BadCooldown.selector);
-        factory.createMandate(p);
+        _create(p);
 
         p.firstBindCooldown = 0; // none at all is allowed
         p.changeCooldown = 1 days; // the shortest allowed
-        factory.createMandate(p);
+        _create(p);
         p.changeCooldown = 1 days - 1;
         vm.expectRevert(PayeeRegistry.BadCooldown.selector);
-        factory.createMandate(p);
+        _create(p);
 
         p.changeCooldown = 30 days; // the longest allowed
-        factory.createMandate(p);
+        _create(p);
         p.changeCooldown = 30 days + 1;
         vm.expectRevert(PayeeRegistry.BadCooldown.selector);
-        factory.createMandate(p);
+        _create(p);
     }
 
-    function test_InitRefusesAMissingOwnerOrTreasury() public {
+    function test_InitRefusesAMissingOwner() public {
         Mandate.InitParams memory p = _params(defaultCaps());
         p.owner = address(0);
-        vm.expectRevert(Mandate.ZeroAddress.selector);
-        factory.createMandate(p);
-
-        p = _params(defaultCaps());
         p.treasury = address(0);
         vm.expectRevert(Mandate.ZeroAddress.selector);
-        factory.createMandate(p);
+        _create(p);
     }
 
     function test_InitRefusesMissingRolesTokensOrCaps() public {
         Mandate.InitParams memory p = _params(defaultCaps());
         p.agents = new address[](0);
         vm.expectRevert(Mandate.BadInit.selector);
-        factory.createMandate(p);
+        _create(p);
 
         p = _params(defaultCaps());
         p.approvers = new address[](0);
         vm.expectRevert(Mandate.BadInit.selector);
-        factory.createMandate(p);
+        _create(p);
 
         p = _params(defaultCaps());
         p.tokens = new address[](0);
         p.caps = new Mandate.Caps[](0);
         vm.expectRevert(Mandate.BadInit.selector);
-        factory.createMandate(p);
+        _create(p);
 
         p = _params(defaultCaps());
         p.caps = new Mandate.Caps[](2); // two caps for one token
         vm.expectRevert(Mandate.BadInit.selector);
-        factory.createMandate(p);
+        _create(p);
     }
 
     function test_InitChecksThePeriodLengthAndTheTier() public {
         Mandate.InitParams memory p = _params(defaultCaps());
         p.periodLength = 1 hours - 1;
         vm.expectRevert(Mandate.BadInit.selector);
-        factory.createMandate(p);
+        _create(p);
         p.periodLength = 1 hours; // the shortest allowed
-        assertEq(Mandate(factory.createMandate(p)).periodLength(), 1 hours);
+        assertEq(Mandate(_create(p)).periodLength(), 1 hours);
 
         p = _params(defaultCaps());
         p.tier = 0;
         vm.expectRevert(Mandate.BadInit.selector);
-        factory.createMandate(p);
+        _create(p);
         p.tier = 3;
         vm.expectRevert(Mandate.BadInit.selector);
-        factory.createMandate(p);
+        _create(p);
         p.tier = 2; // a sandbox org
-        assertEq(Mandate(factory.createMandate(p)).tier(), 2);
+        assertEq(Mandate(_create(p)).tier(), 2);
     }
 
     // ------------------------------------------------------------------ bindings

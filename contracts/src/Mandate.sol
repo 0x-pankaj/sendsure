@@ -124,6 +124,8 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
     address public owner;
     address public pendingOwner;
     address public treasury;
+    /// Proposed by the owner; it becomes the treasury only when it accepts from its own address.
+    address public pendingTreasury;
     uint8 public tier;
     bool public paused;
     uint64 public periodEpoch;
@@ -185,6 +187,7 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
     event TokenAllowed(address indexed token, bool allowed);
     event AgentSet(address indexed agent, bool allowed);
     event ApproverSet(address indexed approver, bool allowed);
+    event TreasuryProposed(address indexed treasury);
     event TreasurySet(address indexed treasury);
     event OwnershipTransferStarted(address indexed from, address indexed to);
     event OwnershipTransferred(address indexed from, address indexed to);
@@ -204,6 +207,7 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
     error AlreadySettledError();
     error RefInUse();
     error BindingChanged();
+    error NotTreasury();
 
     // ------------------------------------------------------------------ setup
 
@@ -476,11 +480,21 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
         _setApprover(approver, allowed);
     }
 
+    /// @notice Propose another wallet as the treasury. It takes over only when it accepts from its own
+    ///         address (`acceptTreasury`), so a Mandate never names a treasury that did not agree.
     function setTreasury(address newTreasury) external onlyOwner {
         if (newTreasury == address(0)) revert ZeroAddress();
         if (isAgent[newTreasury]) revert RoleConflict(newTreasury);
-        treasury = newTreasury;
-        emit TreasurySet(newTreasury);
+        pendingTreasury = newTreasury;
+        emit TreasuryProposed(newTreasury);
+    }
+
+    function acceptTreasury() external {
+        if (msg.sender != pendingTreasury) revert NotTreasury();
+        if (isAgent[msg.sender]) revert RoleConflict(msg.sender);
+        treasury = msg.sender;
+        pendingTreasury = address(0);
+        emit TreasurySet(msg.sender);
     }
 
     function transferOwnership(address newOwner) external onlyOwner {

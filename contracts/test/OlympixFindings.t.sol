@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Base} from "./Base.t.sol";
 import {Mandate} from "../src/Mandate.sol";
+import {MandateFactory} from "../src/MandateFactory.sol";
 import {PayeeRegistry} from "../src/PayeeRegistry.sol";
 import {NoPauseToken} from "./mocks/NoPauseToken.sol";
 
@@ -257,6 +258,173 @@ contract OlympixFindingsTest is Base {
         assertEq(uint256(Mandate.Reason.NEEDS_COSIGN_ABOVE_THRESHOLD), 23);
         assertEq(uint256(Mandate.Reason.SPENDER_BLOCKLISTED), 24);
         assertEq(uint256(Mandate.Reason.TOKEN_PAUSED), 25);
+    }
+
+    // ------------------------------------------------------------------ 5.2.3 anyone could create a Mandate in your name
+
+    /// The report's first path: a stranger creates a Mandate that names a victim as owner and treasury, with
+    /// the stranger's own agent and approver.
+    function test_523_AStrangerCannotCreateAMandateInSomeoneElsesName() public {
+        Mandate.InitParams memory p = _params(defaultCaps()); // names `owner`
+        p.agents[0] = makeAddr("strangersAgent");
+        p.approvers[0] = makeAddr("strangersApprover");
+        uint256 before = factory.mandateCount();
+
+        vm.prank(attacker);
+        vm.expectRevert(MandateFactory.NotOwner.selector);
+        factory.createMandate(p);
+
+        uint64 validUntil = uint64(block.timestamp + 30 minutes);
+        bytes memory strangersSig = _sig(ATTACKER_PK, factory.createDigest(p, 1, validUntil));
+        vm.prank(attacker);
+        vm.expectRevert(MandateFactory.BadSignature.selector);
+        factory.createMandateWithSig(p, 1, validUntil, strangersSig);
+
+        assertEq(factory.mandateCount(), before, "nothing was created");
+    }
+
+    /// The report's second path: the stranger is the owner and names the victim only as the treasury.
+    function test_523_AMandateCannotNameATreasuryThatDidNotAgree() public {
+        Mandate.InitParams memory p = _params(defaultCaps());
+        p.owner = attacker;
+        p.treasury = treasury; // the victim's wallet
+        vm.prank(attacker);
+        vm.expectRevert(MandateFactory.TreasuryNotOwner.selector);
+        factory.createMandate(p);
+
+        // The stranger can create its own Mandate and propose the victim, but that changes nothing.
+        p.treasury = attacker;
+        vm.prank(attacker);
+        Mandate m = Mandate(factory.createMandate(p));
+        vm.prank(attacker);
+        m.setTreasury(treasury);
+        assertEq(m.treasury(), attacker, "still the stranger's own wallet");
+        assertEq(m.pendingTreasury(), treasury);
+        vm.prank(attacker);
+        vm.expectRevert(Mandate.NotTreasury.selector);
+        m.acceptTreasury();
+    }
+
+    function test_523_ARelayerCreatesWithTheOwnersSignatureOnce() public {
+        assertEq(vm.addr(OWNER_PK), owner);
+        Mandate.InitParams memory p = _params(defaultCaps());
+        uint64 validUntil = uint64(block.timestamp + 30 minutes);
+        bytes memory ownerSig = _sig(OWNER_PK, factory.createDigest(p, 7, validUntil));
+
+        address relayer = makeAddr("relayer");
+        vm.prank(relayer);
+        Mandate m = Mandate(factory.createMandateWithSig(p, 7, validUntil, ownerSig));
+        assertTrue(factory.isMandate(address(m)));
+        assertEq(m.owner(), owner);
+        assertEq(m.treasury(), owner);
+        assertTrue(m.isAgent(agent));
+        assertTrue(m.isApprover(approver));
+
+        vm.prank(relayer);
+        vm.expectRevert(MandateFactory.NonceUsed.selector);
+        factory.createMandateWithSig(p, 7, validUntil, ownerSig);
+    }
+
+    function test_523_TheOwnersSignatureExpires() public {
+        Mandate.InitParams memory p = _params(defaultCaps());
+        uint64 validUntil = uint64(block.timestamp + 30 minutes);
+        bytes memory ownerSig = _sig(OWNER_PK, factory.createDigest(p, 7, validUntil));
+        vm.warp(validUntil + 1);
+        vm.expectRevert(MandateFactory.Expired.selector);
+        factory.createMandateWithSig(p, 7, validUntil, ownerSig);
+    }
+
+    /// A relayer cannot change anything the owner signed: not a role, a cap, a token or a time.
+    function test_523_TheOwnersSignatureCoversEverySetting() public {
+        uint64 validUntil = uint64(block.timestamp + 30 minutes);
+        bytes memory ownerSig = _sig(OWNER_PK, factory.createDigest(_params(defaultCaps()), 7, validUntil));
+
+        Mandate.InitParams memory t = _params(defaultCaps());
+        t.agents[1] = attacker;
+        _expectBadSignature(t, 7, validUntil, ownerSig);
+
+        t = _params(defaultCaps());
+        t.approvers[0] = attacker;
+        _expectBadSignature(t, 7, validUntil, ownerSig);
+
+        t = _params(defaultCaps());
+        t.tokens[0] = address(eurc);
+        _expectBadSignature(t, 7, validUntil, ownerSig);
+
+        t = _params(defaultCaps());
+        t.caps[0].claimMax += 1;
+        _expectBadSignature(t, 7, validUntil, ownerSig);
+
+        t = _params(defaultCaps());
+        t.caps[0].coSignThreshold += 1;
+        _expectBadSignature(t, 7, validUntil, ownerSig);
+
+        t = _params(defaultCaps());
+        t.periodLength += 1;
+        _expectBadSignature(t, 7, validUntil, ownerSig);
+
+        t = _params(defaultCaps());
+        t.firstBindCooldown += 1;
+        _expectBadSignature(t, 7, validUntil, ownerSig);
+
+        t = _params(defaultCaps());
+        t.changeCooldown += 1;
+        _expectBadSignature(t, 7, validUntil, ownerSig);
+
+        t = _params(defaultCaps());
+        t.tier = 2;
+        _expectBadSignature(t, 7, validUntil, ownerSig);
+
+        t = _params(defaultCaps());
+        _expectBadSignature(t, 8, validUntil, ownerSig); // another nonce
+        _expectBadSignature(t, 7, validUntil + 1, ownerSig); // a later expiry
+
+        // Untouched, it still works: none of the attempts above used it up.
+        assertTrue(factory.isMandate(factory.createMandateWithSig(t, 7, validUntil, ownerSig)));
+    }
+
+    function _expectBadSignature(Mandate.InitParams memory p, uint256 nonce, uint64 validUntil, bytes memory sig) internal {
+        vm.expectRevert(MandateFactory.BadSignature.selector);
+        factory.createMandateWithSig(p, nonce, validUntil, sig);
+    }
+
+    /// The struct hash and the digest below were computed with viem (an independent EIP-712 implementation)
+    /// for the same values, so a wrong type string, field order or domain in the contract fails here.
+    function test_523_CreateDigestMatchesAnIndependentHasher() public view {
+        Mandate.InitParams memory p;
+        p.owner = 0x1111111111111111111111111111111111111111;
+        p.treasury = 0x2222222222222222222222222222222222222222;
+        p.agents = new address[](2);
+        p.agents[0] = 0x3333333333333333333333333333333333333333;
+        p.agents[1] = 0x4444444444444444444444444444444444444444;
+        p.approvers = new address[](1);
+        p.approvers[0] = 0x5555555555555555555555555555555555555555;
+        p.tokens = new address[](1);
+        p.tokens[0] = 0x3600000000000000000000000000000000000000;
+        p.caps = new Mandate.Caps[](1);
+        p.caps[0] = Mandate.Caps({orgPeriodCap: 100e6, payeePeriodCap: 50e6, claimMax: 10e6, coSignThreshold: 5e6});
+        p.periodLength = 2_592_000;
+        p.firstBindCooldown = 0;
+        p.changeCooldown = 86_400;
+        p.tier = 1;
+        bytes32 structHash = 0x39b6b045d9fb92cbfe3883309f2d330f24574a665b9a58c4c89c43312db4f8c9;
+        assertEq(
+            factory.createDigest(p, 42, 1_900_000_000),
+            keccak256(abi.encodePacked("\x19\x01", factory.domainSeparator(), structHash))
+        );
+
+        // The domain is the one the web app will sign for.
+        bytes32 domainType = keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
+        bytes32 name = keccak256("SendSure MandateFactory");
+        bytes32 version = keccak256("1");
+        assertEq(factory.domainSeparator(), keccak256(abi.encode(domainType, name, version, block.chainid, address(factory))));
+        // viem's digest for Arc mainnet (chain 5042) and a factory at 0x9999...9999:
+        bytes32 arcDomain =
+            keccak256(abi.encode(domainType, name, version, uint256(5042), 0x9999999999999999999999999999999999999999));
+        assertEq(
+            keccak256(abi.encodePacked("\x19\x01", arcDomain, structHash)),
+            0xa4c04fbd45b767fcf23dafd08a1a5f210e5455a500c03e489f1e9ce97b8fe324
+        );
     }
 
     // ------------------------------------------------------------------ 5.2.4 removed approver's co-signs revive

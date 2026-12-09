@@ -181,7 +181,7 @@ contract MandateTest is Base {
         Mandate.InitParams memory p = _params(defaultCaps());
         p.changeCooldown = 0;
         vm.expectRevert(PayeeRegistry.BadCooldown.selector);
-        factory.createMandate(p);
+        _create(p);
 
         assertEq(registry.payeeOf(address(mandate), payeeRef).payout, payee, "payout unchanged");
     }
@@ -424,12 +424,12 @@ contract MandateTest is Base {
         Mandate.InitParams memory p = _params(defaultCaps());
         p.approvers[0] = agent; // the agent can never approve its own payments
         vm.expectRevert(abi.encodeWithSelector(Mandate.RoleConflict.selector, agent));
-        factory.createMandate(p);
+        _create(p);
 
         p = _params(defaultCaps());
         p.agents[0] = owner;
         vm.expectRevert(abi.encodeWithSelector(Mandate.RoleConflict.selector, owner));
-        factory.createMandate(p);
+        _create(p);
     }
 
     function test_CosignCanBeRevokedByTheApprover() public {
