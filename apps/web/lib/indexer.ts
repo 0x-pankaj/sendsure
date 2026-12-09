@@ -3,6 +3,7 @@
 import type { AbiEvent, Address, Hex } from "viem";
 import { deployment, mandateAbi, mandateFactoryAbi, payeeRegistryAbi } from "@sendsure/chain";
 import { getDb } from "./db";
+import { fillCreators } from "./orgTrust";
 import { serverClient } from "./relayer";
 
 /** Where the index starts: the block our contracts were deployed in, on this build's chain. */
@@ -56,6 +57,8 @@ export async function indexerTick(opts: { maxWindows?: number; minIntervalSec?: 
         l.transactionHash,
       );
     }
+    // Who sent each creating transaction: only the relayer's and the owner's own count as the owner's org.
+    await fillCreators(db).catch(() => 0);
     const orgs = (await db.all<{ org: Address }>("SELECT org FROM chain_orgs")).map((r) => r.org);
     const logs: DecodedLog[] = [
       ...((await serverClient.getLogs({

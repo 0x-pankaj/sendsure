@@ -54,6 +54,9 @@ import {
   type RelayKind,
   type RelayResult,
 } from "./relayer";
+import { getDb } from "./db";
+import { indexerTick } from "./indexer";
+import { chainLookup, fillCreators, isOwnersOrg, recordRelayedOrg, type TxLookup } from "./orgTrust";
 import { claimSignature, releaseSignature } from "./signatures";
 import { arcTransport } from "./rpc";
 
@@ -194,6 +197,18 @@ export async function submitCreateOrg(req: CreateOrgRequest): Promise<RelayResul
       const receipt = await serverClient.getTransactionReceipt({ hash: result.txHash });
       const [created] = parseEventLogs({ abi: mandateFactoryAbi, logs: receipt.logs, eventName: "MandateCreated" });
       result.org = created?.args.org;
+      // Index it now, with who sent it, so the owner can set a budget before the indexer reaches this block.
+      if (created) {
+        await recordRelayedOrg(await getDb(), {
+          org: created.args.org,
+          owner: created.args.owner,
+          treasury: created.args.treasury,
+          tier: Number(created.args.tier),
+          block: Number(receipt.blockNumber),
+          tx: result.txHash,
+          sender: receipt.from,
+        }).catch(() => undefined);
+      }
     }
     if (result.status !== "success") await releaseSignature(req.signature);
     return result;
@@ -244,6 +259,40 @@ export async function verifyPermit(req: PermitRequest): Promise<void> {
   if (signer !== req.message.owner) throw new RelayError(400, "The treasury did not sign this budget.", "BadSignature");
 }
 
+/**
+ * Refuses an org its owner did not ask for. Anyone can call the factory and name any wallet as owner and
+ * treasury (Olympix finding 5.2.3), so `isMandate` and `treasury()` do not show whose agents and approvers
+ * the org has. See orgTrust.ts.
+ */
+export async function assertOwnersOrg(
+  org: Address,
+  lookup: TxLookup = chainLookup,
+  catchUp: () => Promise<unknown> = () => indexerTick({ maxWindows: 3 }),
+): Promise<void> {
+  const db = await getDb();
+  const read = () =>
+    db.first<{ owner: string; creator: string | null }>("SELECT owner, creator FROM chain_orgs WHERE lower(org) = lower(?)", org);
+  let row = await read();
+  if (!row) {
+    await catchUp().catch(() => null);
+    row = await read();
+  }
+  if (row && row.creator === null) {
+    await fillCreators(db, { lookup, org }).catch(() => 0);
+    row = await read();
+  }
+  if (!row || row.creator === null) {
+    throw new RelayError(503, "SendSure could not yet check how this org was created. Try again in a minute.", "OrgNotIndexed");
+  }
+  if (!isOwnersOrg(row.creator, row.owner)) {
+    throw new RelayError(
+      400,
+      "This org was not created by its owner's wallet or through SendSure, so SendSure will not set a budget for it. Create your org on this page instead.",
+      "NotOwnersOrg",
+    );
+  }
+}
+
 export async function submitPermit(req: PermitRequest): Promise<RelayResult> {
   const { message: m, signature } = req;
   const wallet = relayer();
@@ -255,6 +304,8 @@ export async function submitPermit(req: PermitRequest): Promise<RelayResult> {
     ]);
     if (!isMandate) throw new RelayError(400, "That is not a SendSure org.", "NotOrg");
     if (treasury !== m.owner) throw new RelayError(400, "Only the org's treasury can set its budget.", "NotTreasury");
+    // And only for an org that treasury's owner asked for, not one a stranger created in its name.
+    await assertOwnersOrg(m.spender);
     const { r, s, v, yParity } = parseSignature(signature);
     const { request } = await serverClient.simulateContract({
       account: wallet.account,
