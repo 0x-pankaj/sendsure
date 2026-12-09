@@ -159,6 +159,7 @@ contract PayeeRegistry is EIP712 {
     error ChangeAlreadyEffective();
     error BadFactory();
     error BadInvite();
+    error PayeeSetCommitment();
 
     constructor(address usdc_) EIP712("SendSure PayeeRegistry", "1") {
         usdc = IFiatTokenBlocklist(usdc_);
@@ -399,12 +400,17 @@ contract PayeeRegistry is EIP712 {
 
     /// @notice The payee (from its payout address) or the org (as payer-attested) records a salted
     ///         commitment to the account the payee is really paid on, on any chain (CAIP-10 style).
+    /// @dev The org cannot replace a commitment that a proven payee recorded with its own key. The payee can
+    ///      always replace one the org recorded.
     function setRealAccount(address org, bytes32 payeeRef, bytes32 commit, uint8 proofType) external {
         Binding storage b = _bindings[org][payeeRef];
         _settleMaturedChange(org, payeeRef, b);
         if (b.state != State.BOUND && b.state != State.FROZEN) revert BadState(b.state);
         if (msg.sender == org) {
             if (proofType != PROOF_PAYER_ATTESTED) revert BadProofType();
+            if (b.tier == Tier.PROVEN && b.realProofType != PROOF_NONE && b.realProofType != PROOF_PAYER_ATTESTED) {
+                revert PayeeSetCommitment();
+            }
         } else {
             if (msg.sender != b.payout) revert NotPayout();
             if (proofType == PROOF_PAYER_ATTESTED || proofType > PROOF_PAYER_ATTESTED) revert BadProofType();

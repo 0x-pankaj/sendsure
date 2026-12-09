@@ -465,6 +465,66 @@ contract OlympixFindingsTest is Base {
         vm.stopPrank();
     }
 
+    // ------------------------------------------------------------------ 5.1.5 owner overwrites the payee's real account
+
+    function test_515_TheOwnerCannotOverwriteAPayeesOwnCommitment() public {
+        _onboard(mandate, payeeRef, PAYEE_PK);
+        bytes32 payeesAccount = keccak256("the-payee's-real-account");
+        vm.prank(payee);
+        registry.setRealAccount(address(mandate), payeeRef, payeesAccount, 1);
+
+        vm.prank(owner);
+        vm.expectRevert(PayeeRegistry.PayeeSetCommitment.selector);
+        mandate.setPayeeRealAccount(payeeRef, keccak256("an-account-the-owner-chose"));
+
+        PayeeRegistry.Binding memory b = registry.bindingOf(address(mandate), payeeRef);
+        assertEq(b.realAccountCommit, payeesAccount, "the payee's record stands");
+        assertEq(b.realProofType, 1);
+    }
+
+    function test_515_ACommitmentGivenAtBindIsProtectedToo() public {
+        bytes32 payeesAccount = keccak256("the-payee's-real-account");
+        _openSlot(mandate, payeeRef);
+        bytes memory invite = _inviteSig(mandate, payeeRef, payee);
+        vm.prank(payee);
+        registry.bind(address(mandate), payeeRef, payeesAccount, 2, invite);
+
+        vm.prank(owner);
+        vm.expectRevert(PayeeRegistry.PayeeSetCommitment.selector);
+        mandate.setPayeeRealAccount(payeeRef, keccak256("an-account-the-owner-chose"));
+        assertEq(registry.bindingOf(address(mandate), payeeRef).realAccountCommit, payeesAccount);
+    }
+
+    /// The owner can still record an account where the payee recorded none, and the payee can replace it.
+    function test_515_TheOwnersRecordGivesWayToThePayees() public {
+        _onboard(mandate, payeeRef, PAYEE_PK);
+        vm.startPrank(owner);
+        mandate.setPayeeRealAccount(payeeRef, keccak256("first-guess"));
+        mandate.setPayeeRealAccount(payeeRef, keccak256("second-guess")); // its own record, so it may correct it
+        vm.stopPrank();
+        assertEq(registry.bindingOf(address(mandate), payeeRef).realProofType, 3, "marked payer-attested");
+
+        bytes32 payeesAccount = keccak256("the-payee's-real-account");
+        vm.prank(payee);
+        registry.setRealAccount(address(mandate), payeeRef, payeesAccount, 1);
+        vm.prank(owner);
+        vm.expectRevert(PayeeRegistry.PayeeSetCommitment.selector);
+        mandate.setPayeeRealAccount(payeeRef, keccak256("third-guess"));
+        assertEq(registry.bindingOf(address(mandate), payeeRef).realAccountCommit, payeesAccount);
+    }
+
+    function test_515_AnAttestedPayeesAccountIsStillThePayersToRecord() public {
+        _openSlot(mandate, payeeRef);
+        vm.startPrank(owner);
+        mandate.attestPayee(payeeRef, makeAddr("exchangeDepositAddress"), 0);
+        mandate.setPayeeRealAccount(payeeRef, keccak256("their-exchange-account"));
+        mandate.setPayeeRealAccount(payeeRef, keccak256("their-corrected-exchange-account"));
+        vm.stopPrank();
+        assertEq(
+            registry.bindingOf(address(mandate), payeeRef).realAccountCommit, keccak256("their-corrected-exchange-account")
+        );
+    }
+
     // ------------------------------------------------------------------ 5.2.1 public payeeRef, slot squatting (our F-05)
 
     /// The report's attack path: read the reference from the SlotOpened event and bind first. Without the

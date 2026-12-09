@@ -219,8 +219,10 @@ contract PayeeRegistryTest is Base {
         vm.expectRevert(PayeeRegistry.BadProofType.selector);
         registry.setRealAccount(address(mandate), payeeRef, commit, payerAttested);
 
+        // The payer cannot overwrite what the payee recorded with its own key (Olympix 5.1.5).
         vm.prank(owner);
+        vm.expectRevert(PayeeRegistry.PayeeSetCommitment.selector);
         mandate.setPayeeRealAccount(payeeRef, commit);
-        assertEq(registry.bindingOf(address(mandate), payeeRef).realProofType, payerAttested);
+        assertEq(registry.bindingOf(address(mandate), payeeRef).realProofType, offchain);
     }
 }
