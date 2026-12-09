@@ -11,10 +11,12 @@ import {PayeeRegistry} from "../src/PayeeRegistry.sol";
 contract AccessTest is Base {
     address internal stranger = makeAddr("stranger");
     bytes32[] internal refs;
+    address[] internal keys;
 
     function setUp() public override {
         super.setUp();
         refs.push(payeeRef);
+        keys.push(vm.addr(_inviteKey(payeeRef)));
     }
 
     // ------------------------------------------------------------------ registry
@@ -22,7 +24,7 @@ contract AccessTest is Base {
     function test_Registry_OnlyARegisteredOrgManagesSlots() public {
         vm.startPrank(stranger);
         vm.expectRevert(PayeeRegistry.NotOrg.selector);
-        registry.openSlots(refs);
+        registry.openSlots(refs, keys);
         vm.expectRevert(PayeeRegistry.NotOrg.selector);
         registry.attest(payeeRef, payee, 0);
         vm.expectRevert(PayeeRegistry.NotOrg.selector);
@@ -72,16 +74,16 @@ contract AccessTest is Base {
         for (uint256 i; i < others.length; ++i) {
             vm.prank(others[i]);
             vm.expectRevert(Mandate.NotOwnerOrAgent.selector);
-            mandate.openSlots(refs);
+            mandate.openSlots(refs, keys);
         }
         vm.prank(agent);
-        mandate.openSlots(refs);
+        mandate.openSlots(refs, keys);
         assertEq(uint256(registry.payeeOf(address(mandate), payeeRef).state), uint256(PayeeRegistry.State.OPEN));
 
         bytes32 other = keccak256("another-vendor");
         refs[0] = other;
         vm.prank(owner);
-        mandate.openSlots(refs);
+        mandate.openSlots(refs, keys);
         assertEq(uint256(registry.payeeOf(address(mandate), other).state), uint256(PayeeRegistry.State.OPEN));
     }
 

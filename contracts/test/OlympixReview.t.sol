@@ -185,29 +185,21 @@ contract OlympixReviewTest is Base {
         assertEq(b.anchors, 1, "and the anchor sticks to the effective payout");
     }
 
-    // ================================================================== F-05 invite is public once opened (OPEN)
+    // ================================================================== F-05 invite is public once opened
 
-    /// F-05 (open): anyone who reads the public slot reference can bind it first. The first payment to
-    /// the squatter's address still needs a human co-sign, and the org can revoke and re-open.
-    function test_F05_OPEN_PublicSlotCanBeBoundByAnyone() public {
+    /// F-05 (fixed after the Olympix scan, their finding 5.2.1): the slot reference is public, but binding now
+    /// needs the slot's one-time invite key. More cases are in OlympixFindings.t.sol.
+    function test_F05_PublicSlotCannotBeBoundWithoutTheInvite() public {
         bytes32 ref2 = keccak256(abi.encode(SALT, "vendor:invited"));
         _openSlot(mandate, ref2);
 
         vm.prank(attacker);
-        registry.bind(address(mandate), ref2, bytes32(0), 0);
-        assertEq(registry.payeeOf(address(mandate), ref2).payout, attacker);
+        vm.expectRevert(PayeeRegistry.BadInvite.selector);
+        registry.bind(address(mandate), ref2, bytes32(0), 0, "");
+        assertEq(uint256(registry.payeeOf(address(mandate), ref2).state), uint256(PayeeRegistry.State.OPEN));
 
-        uint64 until = uint64(block.timestamp + 1 days);
-        bytes memory lateSig =
-            _sig(NEW_PAYEE_PK, registry.bindDigest(address(mandate), ref2, newPayee, bytes32(0), 0, 5, until));
-        vm.expectRevert(abi.encodeWithSelector(PayeeRegistry.BadState.selector, PayeeRegistry.State.BOUND));
-        registry.bindWithSig(address(mandate), ref2, newPayee, bytes32(0), 0, 5, until, lateSig);
-
-        vm.warp(block.timestamp + FIRST_BIND_COOLDOWN);
-        Mandate.Claim memory c = _claim(ref2, 100e6, "INV-F05", 1);
-        (Mandate.Outcome o, Mandate.Reason r) = _settle(mandate, c, _signClaim(mandate, c, ATTACKER_PK));
-        assertOutcome(o, r, ESCALATED, Mandate.Reason.NEEDS_COSIGN_NEW_PAYOUT);
-        assertEq(usdc.balanceOf(attacker), 0);
+        _bindWithSig(mandate, ref2, NEW_PAYEE_PK, 5);
+        assertEq(registry.payeeOf(address(mandate), ref2).payout, newPayee, "the invited payee binds");
     }
 
     // ================================================================== F-06 ownership acceptance

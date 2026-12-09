@@ -62,8 +62,9 @@ contract MandateTest is Base {
         bytes32 ref = keccak256(abi.encode(SALT, "vendor:passkey-contractor"));
         address smartAccount = makeAddr("passkeySmartAccount");
         _openSlot(mandate, ref);
+        bytes memory invite = _inviteSig(mandate, ref, smartAccount);
         vm.prank(smartAccount);
-        registry.bind(address(mandate), ref, bytes32(0), 0);
+        registry.bind(address(mandate), ref, bytes32(0), 0, invite);
         vm.warp(block.timestamp + FIRST_BIND_COOLDOWN);
 
         Mandate.Claim memory c = _claim(ref, 300e6, "INV-SA-1", 1);
@@ -303,8 +304,9 @@ contract MandateTest is Base {
     function test_Refuses_PayingAController() public {
         bytes32 ref = keccak256(abi.encode(SALT, "vendor:approver-self"));
         _openSlot(mandate, ref);
+        bytes memory invite = _inviteSig(mandate, ref, approver);
         vm.prank(approver);
-        registry.bind(address(mandate), ref, bytes32(0), 0);
+        registry.bind(address(mandate), ref, bytes32(0), 0, invite);
         vm.warp(block.timestamp + FIRST_BIND_COOLDOWN);
         Mandate.Claim memory c = _claim(ref, 100e6, "INV-X", 1);
         vm.prank(approver);

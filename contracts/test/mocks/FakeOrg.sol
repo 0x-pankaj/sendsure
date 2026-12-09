@@ -14,5 +14,5 @@ contract FakeOrg {
         return true;
     }
 
-    function openSlots(bytes32[] calldata) external {}
+    function openSlots(bytes32[] calldata, address[] calldata) external {}
 }

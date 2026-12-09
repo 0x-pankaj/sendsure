@@ -21,8 +21,9 @@ contract PayeeRegistryTest is Base {
 
     function test_BindNeedsAnOpenSlot() public {
         bytes memory sig = _bindSig(address(mandate), payeeRef, PAYEE_PK, 1);
+        bytes memory invite = _inviteSig(mandate, payeeRef, payee);
         vm.expectRevert(abi.encodeWithSelector(PayeeRegistry.BadState.selector, PayeeRegistry.State.NONE));
-        registry.bindWithSig(address(mandate), payeeRef, payee, bytes32(0), 0, 1, validUntil, sig);
+        registry.bindWithSig(address(mandate), payeeRef, payee, bytes32(0), 0, 1, validUntil, sig, invite);
     }
 
     function test_BindWithSigRecordsAProvenBinding() public {
@@ -35,7 +36,8 @@ contract PayeeRegistryTest is Base {
             0,
             1,
             validUntil,
-            _bindSig(address(mandate), payeeRef, PAYEE_PK, 1)
+            _bindSig(address(mandate), payeeRef, PAYEE_PK, 1),
+            _inviteSig(mandate, payeeRef, payee)
         );
         PayeeRegistry.PayeeInfo memory p = registry.payeeOf(address(mandate), payeeRef);
         assertEq(p.payout, payee);
@@ -50,50 +52,57 @@ contract PayeeRegistryTest is Base {
         _openSlot(mandate, payeeRef);
         bytes memory attackerSig =
             _sig(ATTACKER_PK, registry.bindDigest(address(mandate), payeeRef, payee, bytes32(0), 0, 1, validUntil));
+        bytes memory invite = _inviteSig(mandate, payeeRef, payee);
         vm.expectRevert(PayeeRegistry.BadSignature.selector);
-        registry.bindWithSig(address(mandate), payeeRef, payee, bytes32(0), 0, 1, validUntil, attackerSig);
+        registry.bindWithSig(address(mandate), payeeRef, payee, bytes32(0), 0, 1, validUntil, attackerSig, invite);
     }
 
     function test_BindSignatureCannotBeReplayed() public {
         _openSlot(mandate, payeeRef);
         bytes memory sig = _bindSig(address(mandate), payeeRef, PAYEE_PK, 1);
-        registry.bindWithSig(address(mandate), payeeRef, payee, bytes32(0), 0, 1, validUntil, sig);
+        bytes memory invite = _inviteSig(mandate, payeeRef, payee);
+        registry.bindWithSig(address(mandate), payeeRef, payee, bytes32(0), 0, 1, validUntil, sig, invite);
         vm.prank(owner);
         mandate.revokePayee(payeeRef);
         _openSlot(mandate, payeeRef);
+        invite = _inviteSig(mandate, payeeRef, payee); // a fresh invite does not revive the old Bind signature
         vm.expectRevert(PayeeRegistry.NonceUsed.selector);
-        registry.bindWithSig(address(mandate), payeeRef, payee, bytes32(0), 0, 1, validUntil, sig);
+        registry.bindWithSig(address(mandate), payeeRef, payee, bytes32(0), 0, 1, validUntil, sig, invite);
     }
 
     function test_BindSignatureIsBoundToOneOrg() public {
         Mandate other = _createMandate(defaultCaps());
         _openSlot(other, payeeRef);
         bytes memory sigForFirstOrg = _bindSig(address(mandate), payeeRef, PAYEE_PK, 1);
+        bytes memory invite = _inviteSig(other, payeeRef, payee);
         vm.expectRevert(PayeeRegistry.BadSignature.selector);
-        registry.bindWithSig(address(other), payeeRef, payee, bytes32(0), 0, 1, validUntil, sigForFirstOrg);
+        registry.bindWithSig(address(other), payeeRef, payee, bytes32(0), 0, 1, validUntil, sigForFirstOrg, invite);
     }
 
     function test_ExpiredBindIsRejected() public {
         _openSlot(mandate, payeeRef);
         bytes memory sig = _bindSig(address(mandate), payeeRef, PAYEE_PK, 1);
+        bytes memory invite = _inviteSig(mandate, payeeRef, payee);
         vm.warp(validUntil + 1);
         vm.expectRevert(PayeeRegistry.Expired.selector);
-        registry.bindWithSig(address(mandate), payeeRef, payee, bytes32(0), 0, 1, validUntil, sig);
+        registry.bindWithSig(address(mandate), payeeRef, payee, bytes32(0), 0, 1, validUntil, sig, invite);
     }
 
     function test_BlocklistedAddressCannotBind() public {
         _openSlot(mandate, payeeRef);
         usdc.blacklist(payee, true);
         bytes memory sig = _bindSig(address(mandate), payeeRef, PAYEE_PK, 1);
+        bytes memory invite = _inviteSig(mandate, payeeRef, payee);
         vm.expectRevert(abi.encodeWithSelector(PayeeRegistry.Blocklisted.selector, payee));
-        registry.bindWithSig(address(mandate), payeeRef, payee, bytes32(0), 0, 1, validUntil, sig);
+        registry.bindWithSig(address(mandate), payeeRef, payee, bytes32(0), 0, 1, validUntil, sig, invite);
     }
 
     function test_SmartAccountBindsBySendingTheTransaction() public {
         _openSlot(mandate, payeeRef);
         address smartAccount = makeAddr("passkeyAccount");
+        bytes memory invite = _inviteSig(mandate, payeeRef, smartAccount);
         vm.prank(smartAccount);
-        registry.bind(address(mandate), payeeRef, bytes32(0), 0);
+        registry.bind(address(mandate), payeeRef, bytes32(0), 0, invite);
         assertEq(registry.payeeOf(address(mandate), payeeRef).payout, smartAccount);
     }
 
@@ -118,7 +127,8 @@ contract PayeeRegistryTest is Base {
             0,
             1,
             validUntil,
-            _bindSig(address(mandate), payeeRef, PAYEE_PK, 1)
+            _bindSig(address(mandate), payeeRef, PAYEE_PK, 1),
+            _inviteSig(mandate, payeeRef, payee)
         );
     }
 
@@ -188,7 +198,8 @@ contract PayeeRegistryTest is Base {
             0,
             2,
             validUntil,
-            _bindSig(address(mandate), payeeRef, PAYEE_PK, 2)
+            _bindSig(address(mandate), payeeRef, PAYEE_PK, 2),
+            _inviteSig(mandate, payeeRef, payee)
         );
         assertEq(registry.payeeOf(address(mandate), payeeRef).version, 3, "revoking and re-binding each move the version on");
     }

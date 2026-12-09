@@ -386,8 +386,9 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
 
     // ------------------------------------------------------------------ payees (this org's slots in the registry)
 
-    function openSlots(bytes32[] calldata payeeRefs) external onlyOwnerOrAgent {
-        registry.openSlots(payeeRefs);
+    /// @param inviteKeys the address of a fresh one-time invite key for each slot (see PayeeRegistry.openSlots)
+    function openSlots(bytes32[] calldata payeeRefs, address[] calldata inviteKeys) external onlyOwnerOrAgent {
+        registry.openSlots(payeeRefs, inviteKeys);
     }
 
     function freezePayee(bytes32 payeeRef) external onlyOwnerOrApprover {

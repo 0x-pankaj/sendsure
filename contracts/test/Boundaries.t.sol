@@ -133,12 +133,13 @@ contract BoundariesTest is Base {
 
     function test_APayeeCannotClaimAPayerAttestedOrUnknownProofType() public {
         _openSlot(mandate, payeeRef);
+        bytes memory invite = _inviteSig(mandate, payeeRef, payee);
         vm.startPrank(payee);
         vm.expectRevert(PayeeRegistry.BadProofType.selector);
-        registry.bind(address(mandate), payeeRef, keccak256("real-account"), 3);
+        registry.bind(address(mandate), payeeRef, keccak256("real-account"), 3, invite);
         vm.expectRevert(PayeeRegistry.BadProofType.selector);
-        registry.bind(address(mandate), payeeRef, keccak256("real-account"), 4);
-        registry.bind(address(mandate), payeeRef, keccak256("real-account"), 2);
+        registry.bind(address(mandate), payeeRef, keccak256("real-account"), 4, invite);
+        registry.bind(address(mandate), payeeRef, keccak256("real-account"), 2, invite);
         vm.stopPrank();
         assertEq(registry.bindingOf(address(mandate), payeeRef).realProofType, 2);
     }

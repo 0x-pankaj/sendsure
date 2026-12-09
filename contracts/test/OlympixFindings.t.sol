@@ -71,4 +71,107 @@ contract OlympixFindingsTest is Base {
         mandate.revokePayee(payeeRef);
         assertEq(registry.bindingOf(address(mandate), payeeRef).version, 1);
     }
+
+    // ------------------------------------------------------------------ 5.2.1 public payeeRef, slot squatting (our F-05)
+
+    /// The report's attack path: read the reference from the SlotOpened event and bind first. Without the
+    /// invite key it now fails, so the invited payee is not locked out.
+    function test_521_AWatcherCannotBindAnOpenSlot() public {
+        _openSlot(mandate, payeeRef);
+
+        // No invite signature, then one made with the attacker's own key.
+        vm.prank(attacker);
+        vm.expectRevert(PayeeRegistry.BadInvite.selector);
+        registry.bind(address(mandate), payeeRef, bytes32(0), 0, "");
+        bytes memory selfMade = _sig(ATTACKER_PK, registry.inviteDigest(address(mandate), payeeRef, attacker, 0));
+        vm.prank(attacker);
+        vm.expectRevert(PayeeRegistry.BadInvite.selector);
+        registry.bind(address(mandate), payeeRef, bytes32(0), 0, selfMade);
+
+        // The relayed path fails the same way.
+        uint64 validUntil = uint64(block.timestamp + 1 days);
+        bytes memory bindSig =
+            _sig(ATTACKER_PK, registry.bindDigest(address(mandate), payeeRef, attacker, bytes32(0), 0, 1, validUntil));
+        vm.expectRevert(PayeeRegistry.BadInvite.selector);
+        registry.bindWithSig(address(mandate), payeeRef, attacker, bytes32(0), 0, 1, validUntil, bindSig, selfMade);
+
+        assertEq(uint256(registry.payeeOf(address(mandate), payeeRef).state), uint256(PayeeRegistry.State.OPEN));
+        _bindWithSig(mandate, payeeRef, PAYEE_PK, 1);
+        assertEq(registry.payeeOf(address(mandate), payeeRef).payout, payee, "the invited payee binds");
+    }
+
+    /// An invite signature seen in a pending transaction cannot be used to bind another address.
+    function test_521_AnInviteSignatureOnlyWorksForItsPayout() public {
+        _openSlot(mandate, payeeRef);
+        bytes memory payeesInvite = _inviteSig(mandate, payeeRef, payee);
+
+        vm.prank(attacker);
+        vm.expectRevert(PayeeRegistry.BadInvite.selector);
+        registry.bind(address(mandate), payeeRef, bytes32(0), 0, payeesInvite);
+
+        vm.prank(payee);
+        registry.bind(address(mandate), payeeRef, bytes32(0), 0, payeesInvite);
+        assertEq(registry.payeeOf(address(mandate), payeeRef).payout, payee);
+    }
+
+    /// Even when the payer re-opens a revoked slot with the same invite key, the old signature is dead.
+    function test_521_AnInviteCannotBeReusedAfterRevokeAndReopen() public {
+        _openSlot(mandate, payeeRef);
+        bytes memory firstInvite = _inviteSig(mandate, payeeRef, payee);
+        vm.prank(payee);
+        registry.bind(address(mandate), payeeRef, bytes32(0), 0, firstInvite);
+        assertEq(registry.bindingOf(address(mandate), payeeRef).inviteKey, address(0), "the key is spent");
+
+        vm.prank(owner);
+        mandate.revokePayee(payeeRef);
+        _openSlot(mandate, payeeRef); // same key again
+
+        vm.prank(payee);
+        vm.expectRevert(PayeeRegistry.BadInvite.selector);
+        registry.bind(address(mandate), payeeRef, bytes32(0), 0, firstInvite);
+
+        bytes memory secondInvite = _inviteSig(mandate, payeeRef, payee);
+        vm.prank(payee);
+        registry.bind(address(mandate), payeeRef, bytes32(0), 0, secondInvite);
+        assertEq(registry.payeeOf(address(mandate), payeeRef).payout, payee);
+    }
+
+    function test_521_EverySlotNeedsAnInviteKey() public {
+        bytes32[] memory refs = _one(payeeRef);
+        address[] memory keys = new address[](1); // a zero key
+        vm.prank(owner);
+        vm.expectRevert(PayeeRegistry.ZeroAddress.selector);
+        mandate.openSlots(refs, keys);
+
+        vm.prank(owner);
+        vm.expectRevert(PayeeRegistry.BadInvite.selector);
+        mandate.openSlots(refs, new address[](2)); // one reference, two keys
+
+        _openSlot(mandate, payeeRef);
+        assertEq(registry.bindingOf(address(mandate), payeeRef).inviteKey, vm.addr(_inviteKey(payeeRef)));
+
+        // Attesting or revoking spends the key too.
+        vm.prank(owner);
+        mandate.attestPayee(payeeRef, makeAddr("exchangeDepositAddress"), 0);
+        assertEq(registry.bindingOf(address(mandate), payeeRef).inviteKey, address(0));
+
+        bytes32 other = keccak256("another-vendor");
+        _openSlot(mandate, other);
+        vm.prank(owner);
+        mandate.revokePayee(other);
+        assertEq(registry.bindingOf(address(mandate), other).inviteKey, address(0));
+    }
+
+    /// The struct hash below was computed with viem (an independent EIP-712 implementation) for the same
+    /// values, so a wrong type string or field order in the contract fails here.
+    function test_521_InviteDigestMatchesAnIndependentHasher() public view {
+        bytes32 structHash = 0x038550a21c136fd58f2424117fc61c5688cf45769eef21818732176f13d8d857;
+        bytes32 digest = registry.inviteDigest(
+            0x1111111111111111111111111111111111111111,
+            keccak256("vendor:test-vector"),
+            0x3333333333333333333333333333333333333333,
+            7
+        );
+        assertEq(digest, keccak256(abi.encodePacked("\x19\x01", registry.domainSeparator(), structHash)));
+    }
 }

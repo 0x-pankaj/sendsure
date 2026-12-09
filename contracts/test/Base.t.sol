@@ -92,11 +92,30 @@ abstract contract Base is Test {
         return Mandate(factory.createMandate(_params(k)));
     }
 
-    function _openSlot(Mandate m, bytes32 ref) internal {
-        bytes32[] memory refs = new bytes32[](1);
+    /// The one-time invite key of a slot. Tests derive it from the reference, so any helper can sign with it.
+    function _inviteKey(bytes32 ref) internal pure returns (uint256) {
+        return uint256(keccak256(abi.encode("invite-key", ref)));
+    }
+
+    function _one(bytes32 ref) internal pure returns (bytes32[] memory refs) {
+        refs = new bytes32[](1);
         refs[0] = ref;
+    }
+
+    function _inviteKeys(bytes32 ref) internal pure returns (address[] memory keys) {
+        keys = new address[](1);
+        keys[0] = vm.addr(_inviteKey(ref));
+    }
+
+    function _openSlot(Mandate m, bytes32 ref) internal {
         vm.prank(owner);
-        m.openSlots(refs);
+        m.openSlots(_one(ref), _inviteKeys(ref));
+    }
+
+    /// The invite key's signature that lets `payout` bind the slot at its current version.
+    function _inviteSig(Mandate m, bytes32 ref, address payout) internal view returns (bytes memory) {
+        uint32 version = registry.bindingOf(address(m), ref).version;
+        return _sig(_inviteKey(ref), registry.inviteDigest(address(m), ref, payout, version));
     }
 
     function _sig(uint256 pk, bytes32 digest) internal pure returns (bytes memory) {
@@ -107,8 +126,9 @@ abstract contract Base is Test {
     function _bindWithSig(Mandate m, bytes32 ref, uint256 pk, uint256 nonce) internal {
         address who = vm.addr(pk);
         uint64 validUntil = uint64(block.timestamp + 1 days);
-        bytes32 digest = registry.bindDigest(address(m), ref, who, bytes32(0), 0, nonce, validUntil);
-        registry.bindWithSig(address(m), ref, who, bytes32(0), 0, nonce, validUntil, _sig(pk, digest));
+        bytes memory sig = _sig(pk, registry.bindDigest(address(m), ref, who, bytes32(0), 0, nonce, validUntil));
+        bytes memory invite = _inviteSig(m, ref, who);
+        registry.bindWithSig(address(m), ref, who, bytes32(0), 0, nonce, validUntil, sig, invite);
     }
 
     /// Open the slot, let the payee bind with its own key, and wait out the first-bind cooldown.

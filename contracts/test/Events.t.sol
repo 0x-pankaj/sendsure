@@ -67,7 +67,7 @@ contract EventsTest is Base {
 
     function test_BindingEvents() public {
         _expect(address(registry));
-        emit PayeeRegistry.SlotOpened(address(mandate), payeeRef);
+        emit PayeeRegistry.SlotOpened(address(mandate), payeeRef, vm.addr(_inviteKey(payeeRef)));
         _openSlot(mandate, payeeRef);
 
         // A bind without a real-account commitment emits Bound and no RealAccountSet.
@@ -81,6 +81,7 @@ contract EventsTest is Base {
         bytes32 other = keccak256("vendor-with-a-real-account");
         bytes32 commit = keccak256("their-real-account");
         _openSlot(mandate, other);
+        bytes memory invite = _inviteSig(mandate, other, newPayee);
         _expect(address(registry));
         emit PayeeRegistry.Bound(
             address(mandate), other, newPayee, PayeeRegistry.Tier.PROVEN, 1, uint64(block.timestamp) + FIRST_BIND_COOLDOWN
@@ -88,7 +89,7 @@ contract EventsTest is Base {
         _expect(address(registry));
         emit PayeeRegistry.RealAccountSet(address(mandate), other, commit, 2);
         vm.prank(newPayee);
-        registry.bind(address(mandate), other, commit, 2);
+        registry.bind(address(mandate), other, commit, 2, invite);
     }
 
     function test_AttestAndAnchorEvents() public {

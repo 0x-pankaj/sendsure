@@ -12,8 +12,10 @@ interface IMandateFactoryRegistryView {
 
 /// @title PayeeRegistry
 /// @notice Payees prove their own payout address. An org (a Mandate created by the factory) opens a
-///         slot for each payee; the payee binds that slot with the payout key itself, either by calling
-///         `bind` from the payout address or by signing an EIP-712 `Bind` that anyone may relay.
+///         slot for each payee and gives it a one-time invite key; the payee binds that slot with the
+///         payout key itself, either by calling `bind` from the payout address or by signing an EIP-712
+///         `Bind` that anyone may relay. Either way the invite key must sign for that payout address, so
+///         only someone who was sent the invite can bind, and nobody can bind a different address with it.
 ///         A change of payout needs the old key AND the new key, and only takes effect after the org's
 ///         change cooldown. Nothing here stores names, invoice numbers or amounts.
 /// @custom:upgrade-strategy Not upgradeable. The registry has no admin and no proxy, and the factory link is
@@ -54,6 +56,8 @@ contract PayeeRegistry is EIP712 {
         uint64 pendingAt;
         bytes32 realAccountCommit;
         uint8 realProofType;
+        /// The address of the slot's one-time invite key while the slot is OPEN; zero otherwise.
+        address inviteKey;
     }
 
     /// @notice The binding as a Mandate should see it right now (a matured change is already applied).
@@ -90,6 +94,10 @@ contract PayeeRegistry is EIP712 {
     bytes32 public constant CHANGE_TYPEHASH = keccak256(
         "ChangePayout(address org,bytes32 payeeRef,address oldPayout,address newPayout,uint256 nonce,uint64 validUntil)"
     );
+    /// Signed by a slot's invite key. `version` is the slot's version before the bind, so a signature made
+    /// for one invite can never be used again after the slot is revoked and re-opened.
+    bytes32 public constant INVITE_TYPEHASH =
+        keccak256("Invite(address org,bytes32 payeeRef,address payout,uint32 version)");
 
     // ------------------------------------------------------------------ storage
 
@@ -107,7 +115,7 @@ contract PayeeRegistry is EIP712 {
 
     event FactorySet(address indexed factory);
     event OrgRegistered(address indexed org, uint64 firstBindCooldown, uint64 changeCooldown);
-    event SlotOpened(address indexed org, bytes32 indexed payeeRef);
+    event SlotOpened(address indexed org, bytes32 indexed payeeRef, address inviteKey);
     event Bound(
         address indexed org,
         bytes32 indexed payeeRef,
@@ -150,6 +158,7 @@ contract PayeeRegistry is EIP712 {
     error AttestedCannotChange();
     error ChangeAlreadyEffective();
     error BadFactory();
+    error BadInvite();
 
     constructor(address usdc_) EIP712("SendSure PayeeRegistry", "1") {
         usdc = IFiatTokenBlocklist(usdc_);
@@ -192,14 +201,20 @@ contract PayeeRegistry is EIP712 {
 
     // ------------------------------------------------------------------ org actions (msg.sender is the Mandate)
 
-    /// @notice Open slots for invited payees. `payeeRef` = keccak256(payer salt, vendor id), so it is
-    ///         unguessable and doubles as the invite secret.
-    function openSlots(bytes32[] calldata payeeRefs) external onlyOrg {
+    /// @notice Open slots for invited payees, each with the address of a one-time invite key.
+    /// @dev `payeeRef` = keccak256(payer salt, vendor id). It is public from the moment the slot opens (it is
+    ///      in this call and in the event), so it is not a secret. The secret is the invite key: the payer
+    ///      creates a fresh key pair per invite, puts the address here and sends the private key to the payee
+    ///      inside the invite link. Binding needs that key's signature over the payout address.
+    function openSlots(bytes32[] calldata payeeRefs, address[] calldata inviteKeys) external onlyOrg {
+        if (payeeRefs.length != inviteKeys.length) revert BadInvite();
         for (uint256 i; i < payeeRefs.length; ++i) {
             Binding storage b = _bindings[msg.sender][payeeRefs[i]];
             if (b.state != State.NONE && b.state != State.REVOKED) revert BadState(b.state);
+            if (inviteKeys[i] == address(0)) revert ZeroAddress();
             b.state = State.OPEN;
-            emit SlotOpened(msg.sender, payeeRefs[i]);
+            b.inviteKey = inviteKeys[i];
+            emit SlotOpened(msg.sender, payeeRefs[i], inviteKeys[i]);
         }
     }
 
@@ -212,6 +227,7 @@ contract PayeeRegistry is EIP712 {
         b.payout = payout;
         b.state = State.BOUND;
         b.tier = Tier.ATTESTED;
+        b.inviteKey = address(0);
         b.anchors = anchors;
         b.version += 1;
         b.activeAt = uint64(block.timestamp) + orgs[msg.sender].firstBindCooldown;
@@ -259,6 +275,7 @@ contract PayeeRegistry is EIP712 {
         b.realProofType = PROOF_NONE;
         b.pendingPayout = address(0);
         b.pendingAt = 0;
+        b.inviteKey = address(0);
         emit Revoked(msg.sender, payeeRef);
     }
 
@@ -266,11 +283,19 @@ contract PayeeRegistry is EIP712 {
 
     /// @notice Bind by sending the transaction from the payout address itself (works for smart accounts,
     ///         e.g. a passkey account whose first user operation also deploys it).
-    function bind(address org, bytes32 payeeRef, bytes32 realAccountCommit, uint8 realProofType) external {
-        _bind(org, payeeRef, msg.sender, realAccountCommit, realProofType);
+    /// @param inviteSig the slot's invite key's signature over `inviteDigest(org, payeeRef, msg.sender, version)`
+    function bind(
+        address org,
+        bytes32 payeeRef,
+        bytes32 realAccountCommit,
+        uint8 realProofType,
+        bytes calldata inviteSig
+    ) external {
+        _bind(org, payeeRef, msg.sender, realAccountCommit, realProofType, inviteSig);
     }
 
     /// @notice Bind with an EIP-712 signature from the payout EOA; anyone (a sponsored relayer) may submit it.
+    /// @param inviteSig the slot's invite key's signature over `inviteDigest(org, payeeRef, payout, version)`
     function bindWithSig(
         address org,
         bytes32 payeeRef,
@@ -279,7 +304,8 @@ contract PayeeRegistry is EIP712 {
         uint8 realProofType,
         uint256 nonce,
         uint64 validUntil,
-        bytes calldata signature
+        bytes calldata signature,
+        bytes calldata inviteSig
     ) external {
         if (block.timestamp > validUntil) revert Expired();
         _useNonce(payout, nonce);
@@ -289,7 +315,7 @@ contract PayeeRegistry is EIP712 {
             )
         );
         if (!_isSignedBy(digest, signature, payout)) revert BadSignature();
-        _bind(org, payeeRef, payout, realAccountCommit, realProofType);
+        _bind(org, payeeRef, payout, realAccountCommit, realProofType, inviteSig);
     }
 
     /// @notice A smart-account payee proposes its new payout from the new address; the old payout then
@@ -431,20 +457,39 @@ contract PayeeRegistry is EIP712 {
         );
     }
 
+    /// @notice What a slot's invite key signs to let `payout` bind it. `version` is the slot's current
+    ///         version (`bindingOf(org, payeeRef).version`).
+    function inviteDigest(address org, bytes32 payeeRef, address payout, uint32 version)
+        public
+        view
+        returns (bytes32)
+    {
+        return _hashTypedDataV4(keccak256(abi.encode(INVITE_TYPEHASH, org, payeeRef, payout, version)));
+    }
+
     function domainSeparator() external view returns (bytes32) {
         return _domainSeparatorV4();
     }
 
     // ------------------------------------------------------------------ internal
 
-    function _bind(address org, bytes32 payeeRef, address payout, bytes32 realAccountCommit, uint8 realProofType)
-        internal
-    {
+    function _bind(
+        address org,
+        bytes32 payeeRef,
+        address payout,
+        bytes32 realAccountCommit,
+        uint8 realProofType,
+        bytes calldata inviteSig
+    ) internal {
         if (!orgs[org].registered) revert NotOrg();
         Binding storage b = _bindings[org][payeeRef];
         if (b.state != State.OPEN) revert BadState(b.state);
         if (realProofType == PROOF_PAYER_ATTESTED || realProofType > PROOF_PAYER_ATTESTED) revert BadProofType();
         _checkPayout(org, payout);
+        // The invite key signs for this exact payout, so seeing the signature in a pending transaction does
+        // not let anyone bind another address with it.
+        if (!_isSignedBy(inviteDigest(org, payeeRef, payout, b.version), inviteSig, b.inviteKey)) revert BadInvite();
+        b.inviteKey = address(0);
         b.payout = payout;
         b.state = State.BOUND;
         b.tier = Tier.PROVEN;
