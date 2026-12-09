@@ -62,7 +62,10 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
         INSUFFICIENT_BALANCE,
         NEEDS_COSIGN_ATTESTED_PAYEE,
         NEEDS_COSIGN_NEW_PAYOUT,
-        NEEDS_COSIGN_ABOVE_THRESHOLD
+        NEEDS_COSIGN_ABOVE_THRESHOLD,
+        // Added after the Olympix scan. New reasons go at the end, so the numbers above never change.
+        SPENDER_BLOCKLISTED,
+        TOKEN_PAUSED
     }
 
     /// @dev `refHash` = keccak256(payer salt, normalised invoice reference). It never contains the amount,
@@ -560,6 +563,11 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
         IFiatTokenBlocklist blocklist = IFiatTokenBlocklist(c.token);
         if (blocklist.isBlacklisted(p.payout)) return _reason(e, Reason.PAYEE_BLOCKLISTED);
         if (blocklist.isBlacklisted(treasury)) return _reason(e, Reason.TREASURY_BLOCKLISTED);
+        // The token also refuses a transfer when the spender (this contract) is blocklisted or the token is
+        // paused. Checking both here keeps check() and settle() in step, and settle() records a refusal
+        // instead of reverting.
+        if (blocklist.isBlacklisted(address(this))) return _reason(e, Reason.SPENDER_BLOCKLISTED);
+        if (_isPaused(c.token)) return _reason(e, Reason.TOKEN_PAUSED);
         // A PROVEN payee must authorise the claim itself. An ATTESTED address cannot sign on Arc, so an
         // approver's co-sign stands in for it, and that co-sign is required on every payment (below).
         bool attested = p.tier == PayeeRegistry.Tier.ATTESTED;
@@ -597,6 +605,12 @@ contract Mandate is EIP712, ReentrancyGuard, Initializable {
         }
         e.outcome = Outcome.PAYABLE;
         e.reason = Reason.NONE;
+    }
+
+    /// Circle's FiatToken has paused(). A token without it counts as not paused.
+    function _isPaused(address token) private view returns (bool) {
+        (bool ok, bytes memory out) = token.staticcall(abi.encodeWithSignature("paused()"));
+        return ok && out.length >= 32 && abi.decode(out, (uint256)) != 0;
     }
 
     function _cosignKey(address payout, uint32 version, address approver) private view returns (bytes32) {

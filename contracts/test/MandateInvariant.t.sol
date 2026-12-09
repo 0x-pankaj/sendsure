@@ -144,7 +144,7 @@ contract MandateInvariantTest is Base {
         console.log(
             "settled payments in this run:", handler.settledCount(), "total paid (USDC units):", handler.ghostPaid()
         );
-        for (uint256 i; i < 24; ++i) {
+        for (uint256 i; i < 26; ++i) {
             uint256 n = handler.reasonCount(i);
             if (n > 0) console.log("reason", i, "count", n);
         }

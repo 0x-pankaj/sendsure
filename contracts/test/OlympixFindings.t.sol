@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import {Base} from "./Base.t.sol";
 import {Mandate} from "../src/Mandate.sol";
 import {PayeeRegistry} from "../src/PayeeRegistry.sol";
+import {NoPauseToken} from "./mocks/NoPauseToken.sol";
 
 /// One section per finding of the Olympix BugPoCer report on commit 3da8e37, in the report's numbering.
 /// Each test fails on the scanned code and passes on the fixed code.
@@ -180,6 +181,82 @@ contract OlympixFindingsTest is Base {
         vm.expectRevert(Mandate.BindingChanged.selector);
         mandate.cosign(claim, payee, 1); // a frozen payee
         vm.stopPrank();
+    }
+
+    // ------------------------------------------------------------------ 5.2.2 check() and settle() disagree (our F-08)
+
+    function _paidOnce() internal returns (Mandate.Claim memory next, bytes memory sig) {
+        _onboard(mandate, payeeRef, PAYEE_PK);
+        Mandate.Claim memory first = _claim(payeeRef, 100e6, "INV-1", 1);
+        _cosign(mandate, first);
+        _settle(mandate, first, _signClaim(mandate, first, PAYEE_PK));
+        next = _claim(payeeRef, 200e6, "INV-2", 2);
+        sig = _signClaim(mandate, next, PAYEE_PK);
+    }
+
+    /// The token blocklists the Mandate itself, the spender of the allowance.
+    function test_522_ABlocklistedMandateIsRefusedNotReverted() public {
+        (Mandate.Claim memory c, bytes memory sig) = _paidOnce();
+        usdc.blacklist(address(mandate), true);
+
+        (Mandate.Outcome o, Mandate.Reason r) = _check(mandate, c, sig);
+        assertOutcome(o, r, Mandate.Outcome.REFUSED, Mandate.Reason.SPENDER_BLOCKLISTED);
+        vm.expectEmit(true, true, true, true, address(mandate));
+        emit Mandate.Refused(
+            mandate.obligationIdOf(c.payeeRef, c.refHash), mandate.claimIdOf(c), Mandate.Reason.SPENDER_BLOCKLISTED, DECISION
+        );
+        (o, r) = _settle(mandate, c, sig);
+        assertOutcome(o, r, Mandate.Outcome.REFUSED, Mandate.Reason.SPENDER_BLOCKLISTED);
+        assertEq(usdc.balanceOf(payee), 100e6, "only the first payment");
+
+        usdc.blacklist(address(mandate), false);
+        (o,) = _settle(mandate, c, sig);
+        assertEq(uint256(o), uint256(Mandate.Outcome.PAYABLE), "the same claim pays once the block is lifted");
+    }
+
+    /// The token is paused. The report added this second cause to our F-08.
+    function test_522_APausedTokenIsRefusedNotReverted() public {
+        (Mandate.Claim memory c, bytes memory sig) = _paidOnce();
+        usdc.setPaused(true);
+
+        (Mandate.Outcome o, Mandate.Reason r) = _check(mandate, c, sig);
+        assertOutcome(o, r, Mandate.Outcome.REFUSED, Mandate.Reason.TOKEN_PAUSED);
+        vm.expectEmit(true, true, true, true, address(mandate));
+        emit Mandate.Refused(
+            mandate.obligationIdOf(c.payeeRef, c.refHash), mandate.claimIdOf(c), Mandate.Reason.TOKEN_PAUSED, DECISION
+        );
+        (o, r) = _settle(mandate, c, sig);
+        assertOutcome(o, r, Mandate.Outcome.REFUSED, Mandate.Reason.TOKEN_PAUSED);
+
+        usdc.setPaused(false);
+        (o,) = _settle(mandate, c, sig);
+        assertEq(uint256(o), uint256(Mandate.Outcome.PAYABLE));
+    }
+
+    function test_522_ATokenWithoutPausedCountsAsNotPaused() public {
+        NoPauseToken token = new NoPauseToken();
+        vm.startPrank(owner);
+        mandate.allowToken(address(token), true);
+        mandate.setCaps(address(token), defaultCaps());
+        vm.stopPrank();
+        token.mint(treasury, 1_000e6);
+        vm.prank(treasury);
+        token.approve(address(mandate), 1_000e6);
+
+        _onboard(mandate, payeeRef, PAYEE_PK);
+        Mandate.Claim memory c = _claim(payeeRef, 100e6, "INV-1", 1);
+        c.token = address(token);
+        _cosign(mandate, c);
+        (Mandate.Outcome o,) = _settle(mandate, c, _signClaim(mandate, c, PAYEE_PK));
+        assertEq(uint256(o), uint256(Mandate.Outcome.PAYABLE));
+        assertEq(token.balanceOf(payee), 100e6);
+    }
+
+    function test_522_TheNewReasonsAreAtTheEndOfTheList() public pure {
+        // The web app mirrors this enum by position, so existing numbers must not move.
+        assertEq(uint256(Mandate.Reason.NEEDS_COSIGN_ABOVE_THRESHOLD), 23);
+        assertEq(uint256(Mandate.Reason.SPENDER_BLOCKLISTED), 24);
+        assertEq(uint256(Mandate.Reason.TOKEN_PAUSED), 25);
     }
 
     // ------------------------------------------------------------------ 5.2.4 removed approver's co-signs revive

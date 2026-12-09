@@ -3,10 +3,12 @@ pragma solidity ^0.8.24;
 
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 
-/// @notice Behaves like Circle's FiatToken for these tests: 6 decimals, and a blocklist that makes any
-///         transfer from or to a blocklisted account revert. Records every transfer for invariant checks.
+/// @notice Behaves like Circle's FiatToken for these tests: 6 decimals, a blocklist that makes any
+///         transfer from, to or by a blocklisted account revert, and a pause switch that stops every
+///         transfer. Records every transfer for invariant checks.
 contract MockFiatToken is ERC20 {
     mapping(address account => bool) public isBlacklisted;
+    bool public paused;
 
     struct TransferRecord {
         address from;
@@ -28,6 +30,22 @@ contract MockFiatToken is ERC20 {
 
     function blacklist(address account, bool value) external {
         isBlacklisted[account] = value;
+    }
+
+    function setPaused(bool value) external {
+        paused = value;
+    }
+
+    /// Like FiatToken: whenNotPaused, and the caller (the spender) must not be blocklisted either.
+    function transferFrom(address from, address to, uint256 value) public virtual override returns (bool) {
+        require(!paused, "Pausable: paused");
+        require(!isBlacklisted[msg.sender], "Blacklistable: account is blacklisted");
+        return super.transferFrom(from, to, value);
+    }
+
+    function transfer(address to, uint256 value) public virtual override returns (bool) {
+        require(!paused, "Pausable: paused");
+        return super.transfer(to, value);
     }
 
     function transferCount() external view returns (uint256) {

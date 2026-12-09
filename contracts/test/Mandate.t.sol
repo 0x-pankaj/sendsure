@@ -76,12 +76,19 @@ contract MandateTest is Base {
         assertEq(usdc.balanceOf(smartAccount), 300e6);
     }
 
-    function test_CheckMatchesSettle(uint256 amount, bool withCosign) public {
+    function test_CheckMatchesSettle(uint256 amount, bool withCosign, uint8 trouble) public {
         _payFirst(1_000e6);
         amount = bound(amount, 1, 12_000e6);
         Mandate.Claim memory c = _claim(payeeRef, amount, "INV-FUZZ", 7);
         bytes memory sig = _signClaim(mandate, c, PAYEE_PK);
         if (withCosign) _cosign(mandate, c);
+        // Things the token itself refuses a transfer for. check() must report them, and settle() must record
+        // a refusal instead of reverting.
+        trouble = trouble % 5;
+        if (trouble == 1) usdc.blacklist(address(mandate), true);
+        if (trouble == 2) usdc.setPaused(true);
+        if (trouble == 3) usdc.blacklist(payee, true);
+        if (trouble == 4) usdc.blacklist(treasury, true);
         (Mandate.Outcome o1, Mandate.Reason r1) = _check(mandate, c, sig);
         uint256 before = usdc.balanceOf(payee);
         (Mandate.Outcome o2, Mandate.Reason r2) = _settle(mandate, c, sig);

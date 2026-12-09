@@ -257,26 +257,21 @@ contract OlympixReviewTest is Base {
         assertEq(b.realProofType, 0);
     }
 
-    // ================================================================== F-08 spender blocklist (OPEN)
+    // ================================================================== F-08 blocklisted spender
 
-    /// F-08 (open): if the token rejects the Mandate itself as spender, check() still says PAYABLE and
-    /// settle() reverts instead of emitting a decision. No funds move.
-    function test_F08_OPEN_SpenderBlocklistNotReportedByCheck() public {
+    /// F-08 (fixed after the Olympix scan, their finding 5.2.2): if the token blocklists the Mandate itself,
+    /// check() and settle() both refuse, and settle() leaves a Refused event instead of reverting.
+    /// More cases are in OlympixFindings.t.sol.
+    function test_F08_SpenderBlocklistIsReportedByCheckAndSettle() public {
         Mandate.Claim memory c = _claim(payeeRef, 300e6, "INV-F08", 1);
         bytes memory sig = _signClaim(mandate, c, PAYEE_PK);
         _cosign(mandate, c);
 
-        vm.mockCallRevert(
-            address(usdc),
-            abi.encodeWithSelector(IERC20.transferFrom.selector, treasury, payee, c.amount),
-            "Blacklistable: account is blacklisted"
-        );
+        usdc.blacklist(address(mandate), true);
         (Mandate.Outcome o, Mandate.Reason r) = _check(mandate, c, sig);
-        assertOutcome(o, r, PAYABLE, Mandate.Reason.NONE);
-
-        vm.prank(agent);
-        vm.expectRevert();
-        mandate.settle(abi.encode(c), sig, DECISION);
+        assertOutcome(o, r, Mandate.Outcome.REFUSED, Mandate.Reason.SPENDER_BLOCKLISTED);
+        (o, r) = _settle(mandate, c, sig);
+        assertOutcome(o, r, Mandate.Outcome.REFUSED, Mandate.Reason.SPENDER_BLOCKLISTED);
         assertEq(usdc.balanceOf(payee), 0);
     }
 
