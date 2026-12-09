@@ -59,6 +59,15 @@ export const arcRpcUrls = (): string[] => [
 export function arcTransport() {
   return fallback(arcRpcUrls().map((u) => http(u, { retryCount: 1 })));
 }
+/**
+ * SENDING goes through one RPC only (the first), never the fallbacks. Providers don't share pending transactions,
+ * so a nonce read from one and a transaction sent through another can leave it accepted and never mined: on Dec 9
+ * a demo "bind" was lost that way while another flow used the relayer key. Reads may fall back; sends retry on the
+ * same RPC (viem retries a 429 or -32005 with backoff).
+ */
+export function arcWriteTransport() {
+  return http(arcRpcUrls()[0], { retryCount: 5, retryDelay: 400 });
+}
 const transport = arcTransport();
 export const serverClient = createPublicClient({ chain: arcTestnet, transport });
 
@@ -70,7 +79,7 @@ function makeWallet() {
   }
   // The relayer key only pays gas. It holds no role in any contract.
   const account = privateKeyToAccount(key as Hex, { nonceManager });
-  return createWalletClient({ account, chain: arcTestnet, transport });
+  return createWalletClient({ account, chain: arcTestnet, transport: arcWriteTransport() });
 }
 export function relayer() {
   walletClient ??= makeWallet();

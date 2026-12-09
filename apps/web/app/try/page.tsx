@@ -170,11 +170,13 @@ export default function TryPage() {
             </p>
           ) : (
             <p>
-              {results.pay && !results.pay.settleTx
-                ? `The agent did not pay yet${typeof results.pay.notPaid === "string" ? `: ${results.pay.notPaid}` : "."} `
-                : "No wallet needed. The agent makes a real 0.05 USDC payment on Arc testnet in about a minute. "}
+              {error
+                ? `${error} Nothing is lost: it picks up where it stopped. `
+                : results.pay && !results.pay.settleTx
+                  ? `The agent did not pay yet${typeof results.pay.notPaid === "string" ? `: ${results.pay.notPaid}` : "."} `
+                  : "No wallet needed. The agent makes a real 0.05 USDC payment on Arc testnet in about a minute. "}
               <button className="btn" disabled={!sid || !restored} onClick={() => void runLoop()}>
-                {results.pay && !results.pay.settleTx ? "Try again" : "Make the agent pay now"}
+                {error || (results.pay && !results.pay.settleTx) ? "Try again" : "Make the agent pay now"}
               </button>
             </p>
           )}

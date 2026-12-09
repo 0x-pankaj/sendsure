@@ -8,7 +8,7 @@ import { createWalletClient, formatEther, parseEther, type Address, type Hex } f
 import { privateKeyToAccount } from "viem/accounts";
 import { arcTestnet, explorerTx } from "@sendsure/chain";
 import { getDb } from "./db";
-import { RelayError, sendAndWait, serverClient, arcTransport } from "./relayer";
+import { RelayError, sendAndWait, serverClient, arcWriteTransport } from "./relayer";
 
 export const DRIP_USDC = "2";
 const MAX_BALANCE = parseEther("1");
@@ -45,7 +45,7 @@ function makeFaucet() {
   if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key))
     throw new RelayError(503, "The testnet faucet is not set up on this server. Use faucet.circle.com (pick Arc testnet).", "NOT_CONFIGURED");
   // The faucet key only sends test USDC. It holds no role in any contract.
-  return createWalletClient({ account: privateKeyToAccount(key as Hex), chain: arcTestnet, transport: arcTransport() });
+  return createWalletClient({ account: privateKeyToAccount(key as Hex), chain: arcTestnet, transport: arcWriteTransport() });
 }
 let faucetClient: ReturnType<typeof makeFaucet> | undefined;
 const faucet = () => (faucetClient ??= makeFaucet());

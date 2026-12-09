@@ -28,7 +28,7 @@ import { orgSalt, submitClaim } from "./claims";
 import { getDb } from "./db";
 import { appendDecision } from "./decisionLog";
 import { agentWallet } from "./orgRelay";
-import { RelayError, relayBind, sendAndWait, serverClient, toRelayError, verifyChange, arcTransport } from "./relayer";
+import { RelayError, relayBind, sendAndWait, serverClient, toRelayError, verifyChange, arcWriteTransport } from "./relayer";
 
 export type Scene = "bind" | "attack" | "change" | "pay" | "inbox";
 
@@ -70,6 +70,16 @@ async function save(session: string, scene: Scene, result: Record<string, unknow
   return result;
 }
 
+/** Waits (about 20 s) for Arc to show the payee in `want`; throws so the scene is not saved as done. */
+async function waitForPayee(org: Address, payeeRef: Hex, want: "OPEN" | "BOUND") {
+  for (let i = 0; i < 14; i++) {
+    const state = (await readPayee(serverClient, org, payeeRef)).state;
+    if (state === want || state === "BOUND") return state;
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  throw new RelayError(503, "Arc testnet has not confirmed that step yet. Press the button again in a moment.", "NOT_CONFIRMED");
+}
+
 async function requireBound(session: string) {
   const p = await readPayee(serverClient, demoOrg(), refOf(session));
   if (p.state !== "BOUND")
@@ -83,14 +93,23 @@ async function bind(session: string) {
   const payee = payeeOf(session);
   const payeeRef = refOf(session);
   const agent = agentWallet();
-  const { request } = await serverClient.simulateContract({
-    account: agent.account,
-    address: org,
-    abi: mandateAbi,
-    functionName: "openSlots",
-    args: [[payeeRef]],
-  });
-  const opened = await sendAndWait(() => agent.writeContract(request), agent.account.address);
+  // Each step is skipped if Arc already shows it done, so a run that stopped half-way picks up where it stopped.
+  let state = (await readPayee(serverClient, org, payeeRef)).state;
+  let opened: { txHash: Hex } | null = null;
+  if (state === "NONE") {
+    const { request } = await serverClient.simulateContract({
+      account: agent.account,
+      address: org,
+      abi: mandateAbi,
+      functionName: "openSlots",
+      args: [[payeeRef]],
+    });
+    opened = await sendAndWait(() => agent.writeContract(request), agent.account.address);
+    state = await waitForPayee(org, payeeRef, "OPEN");
+  }
+  if (state === "BOUND") {
+    return { payeeRef, payout: payee.address, openTx: null, bindTx: null, says: "This is now the only address SendSure will ever pay for this payee." };
+  }
   const message = {
     org,
     payeeRef,
@@ -101,10 +120,12 @@ async function bind(session: string) {
     validUntil: soon(),
   };
   const bound = await relayBind({ message, signature: await payee.signTypedData(bindTypedData(message)) });
+  // "Sent" is not "done": the scene succeeds only once Arc shows the address bound.
+  await waitForPayee(org, payeeRef, "BOUND");
   return {
     payeeRef,
     payout: payee.address,
-    openTx: explorerTx(opened.txHash),
+    openTx: opened ? explorerTx(opened.txHash) : null,
     bindTx: explorerTx(bound.txHash),
     says: "This is now the only address SendSure will ever pay for this payee.",
   };
@@ -213,61 +234,109 @@ async function pay(session: string) {
   await requireBound(session);
   const payee = payeeOf(session);
   const invoice = `INV-DEMO-${short(session)}`;
-  const salt = await orgSalt(org);
-  const claim: Claim = {
-    payeeRef: refOf(session),
-    token: deployment.usdc as Address,
-    amount: usdc("0.05"),
-    refHash: refHashOf(salt, invoice),
-    periodStart: BigInt(Math.floor(Date.now() / 1000) - 14 * 86_400),
-    periodEnd: BigInt(Math.floor(Date.now() / 1000)),
-    nonce: randomNonce(),
-    validUntil: BigInt(Math.floor(Date.now() / 1000) + 30 * 86_400),
-  };
-  const signature = await payee.signTypedData({
-    domain: mandateDomain(org),
-    types: claimTypes,
-    primaryType: "Claim",
-    message: claim,
-  });
-  const sent = await submitClaim({
+  const db = await getDb();
+  // A run that stopped half-way (a transaction Arc was slow to confirm, a dropped connection) left its claim
+  // behind: pick that claim up instead of sending the invoice again, which Arc would refuse as already used.
+  const earlier = await db.first<Record<string, string>>(
+    "SELECT * FROM claims WHERE lower(org) = lower(?) AND invoice_ref = ? ORDER BY created_at DESC LIMIT 1",
     org,
-    claim: Object.fromEntries(Object.entries(claim).map(([k, v]) => [k, typeof v === "bigint" ? v.toString() : v])),
-    invoiceRef: invoice,
-    description: "Demo work for the /try walkthrough",
-    signature,
-  });
-  const run1 = await runAgent(org, { execute: true, only: [sent.claimId] });
-  const d1 = run1.decisions.find((d) => d.claimId === sent.claimId);
-  const approver = createWalletClient({
-    account: privateKeyToAccount(env("DEMO_APPROVER_PRIVATE_KEY") as Hex),
-    chain: arcTestnet,
-    transport: arcTransport(),
-  });
-  const { request } = await serverClient.simulateContract({
-    account: approver.account,
-    address: org,
-    abi: mandateAbi,
-    functionName: "cosign",
-    args: [encodeClaim(claim)],
-  });
-  const cosigned = await sendAndWait(() => approver.writeContract(request), approver.account.address);
-  const cosignReceipt = await serverClient.getTransactionReceipt({ hash: cosigned.txHash });
-  let run2 = await runAgent(org, { execute: true, minBlock: cosignReceipt.blockNumber, only: [sent.claimId] });
-  let d2 = run2.decisions.find((d) => d.claimId === sent.claimId);
+    invoice,
+  );
+  let claim: Claim;
+  let claimId: Hex;
+  let stored: string;
+  let firstRun: string | null = null;
+  if (earlier) {
+    claim = {
+      payeeRef: earlier.payee_ref as Hex,
+      token: earlier.token as Address,
+      amount: BigInt(earlier.amount!),
+      refHash: earlier.ref_hash as Hex,
+      periodStart: BigInt(earlier.period_start!),
+      periodEnd: BigInt(earlier.period_end!),
+      nonce: BigInt(earlier.nonce!),
+      validUntil: BigInt(earlier.valid_until!),
+    };
+    claimId = earlier.claim_id as Hex;
+    stored = "ESCALATED: First payment to a new or changed address needs a human co-sign.";
+    if (earlier.agent_action) firstRun = `${earlier.agent_action}: ${earlier.agent_reason}`;
+    if (earlier.status === "settled" && earlier.settle_tx) {
+      return { claimId, invoice, stored, firstRun: firstRun ?? "escalate", cosignTx: null, secondRun: "pay: Passes every rule, and a person co-signed this exact claim.", settleTx: explorerTx(earlier.settle_tx as Hex), receipt: `/receipt?tx=${earlier.settle_tx}`, notPaid: null };
+    }
+  } else {
+    const salt = await orgSalt(org);
+    claim = {
+      payeeRef: refOf(session),
+      token: deployment.usdc as Address,
+      amount: usdc("0.05"),
+      refHash: refHashOf(salt, invoice),
+      periodStart: BigInt(Math.floor(Date.now() / 1000) - 14 * 86_400),
+      periodEnd: BigInt(Math.floor(Date.now() / 1000)),
+      nonce: randomNonce(),
+      validUntil: BigInt(Math.floor(Date.now() / 1000) + 30 * 86_400),
+    };
+    const signature = await payee.signTypedData({
+      domain: mandateDomain(org),
+      types: claimTypes,
+      primaryType: "Claim",
+      message: claim,
+    });
+    const sent = await submitClaim({
+      org,
+      claim: Object.fromEntries(Object.entries(claim).map(([k, v]) => [k, typeof v === "bigint" ? v.toString() : v])),
+      invoiceRef: invoice,
+      description: "Demo work for the /try walkthrough",
+      signature,
+    });
+    claimId = sent.claimId;
+    stored = `${sent.outcome}: ${sent.reasonText}`;
+  }
+  const zero = "0x0000000000000000000000000000000000000000";
+  const cosignedBy = () => serverClient.readContract({ address: org, abi: mandateAbi, functionName: "cosignedBy", args: [claimId] });
+  let cosignTx: string | null = null;
+  let minBlock: bigint | undefined;
+  if ((await cosignedBy()) === zero) {
+    if (!firstRun) {
+      const run1 = await runAgent(org, { execute: true, only: [claimId] });
+      const d1 = run1.decisions.find((d) => d.claimId === claimId);
+      firstRun = d1 ? `${d1.action}: ${d1.reason}` : "not in the run";
+    }
+    const approver = createWalletClient({
+      account: privateKeyToAccount(env("DEMO_APPROVER_PRIVATE_KEY") as Hex),
+      chain: arcTestnet,
+      transport: arcWriteTransport(),
+    });
+    const { request } = await serverClient.simulateContract({
+      account: approver.account,
+      address: org,
+      abi: mandateAbi,
+      functionName: "cosign",
+      args: [encodeClaim(claim)],
+    });
+    const cosigned = await sendAndWait(() => approver.writeContract(request), approver.account.address);
+    // "Sent" is not "done": go on only once Arc shows the co-sign.
+    for (let i = 0; (await cosignedBy()) === zero; i++) {
+      if (i >= 14) throw new RelayError(503, "Arc testnet has not confirmed the co-sign yet. Press the button again in a moment.", "NOT_CONFIRMED");
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    cosignTx = explorerTx(cosigned.txHash);
+    minBlock = (await serverClient.getTransactionReceipt({ hash: cosigned.txHash }).catch(() => null))?.blockNumber;
+  }
+  let run2 = await runAgent(org, { execute: true, minBlock, only: [claimId] });
+  let d2 = run2.decisions.find((d) => d.claimId === claimId);
   // "Pay" decided but not sent (say, the decision could not be written to Walrus first): the agent's own rule is
   // "the next run tries again", so run it again once before answering.
   if (d2 && d2.action === "pay" && !d2.tx) {
     await new Promise((r) => setTimeout(r, 3000));
-    run2 = await runAgent(org, { execute: true, minBlock: cosignReceipt.blockNumber, only: [sent.claimId] });
-    d2 = run2.decisions.find((d) => d.claimId === sent.claimId) ?? d2;
+    run2 = await runAgent(org, { execute: true, minBlock, only: [claimId] });
+    d2 = run2.decisions.find((d) => d.claimId === claimId) ?? d2;
   }
   return {
-    claimId: sent.claimId,
+    claimId,
     invoice,
-    stored: `${sent.outcome}: ${sent.reasonText}`,
-    firstRun: d1 ? `${d1.action}: ${d1.reason}` : "not in the run",
-    cosignTx: explorerTx(cosigned.txHash),
+    stored,
+    firstRun: firstRun ?? "escalate: First payment to a new or changed address needs a human co-sign.",
+    cosignTx,
     secondRun: d2 ? `${d2.action}: ${d2.reason}` : "not in the run",
     settleTx: d2?.tx ? explorerTx(d2.tx.hash) : null,
     receipt: d2?.tx ? `/receipt?tx=${d2.tx.hash}` : null,
