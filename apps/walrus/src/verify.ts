@@ -10,9 +10,9 @@
 // Runs the same in Node, a Worker and a browser: it only talks to Arc's public RPC and explorer, a Sui fullnode
 // (gRPC) and a Walrus aggregator.
 import { createPublicClient, fallback, http, parseEventLogs, type Address, type Hex, type Log } from "viem";
-import { arcTestnet, explorerTx, mandateAbi } from "@sendsure/chain";
+import { mandateAbi } from "@sendsure/chain";
 import type { Entry } from "@arcadiasystems/morse-sdk";
-import { MORSE } from "./config";
+import { MORSE, links, onNetworkChange } from "./config";
 import { analyze, linkRevisions, type Analysis, type ArcEvent, type EventName, type RevisionCheck } from "./analyze";
 import { morseClients } from "./publish";
 
@@ -48,12 +48,10 @@ export interface TxCheck {
   verified: boolean;
 }
 
-// Arc's public RPC rate-limits bursts (HTTP 429), so reads fall back to the provider RPCs Arc's docs list. All four
-// answer browsers (CORS) and were at the chain head on Dec 8. An answer is only ever compared with Walrus, so a
-// wrong one can turn a check red, never green.
-const ARC_RPCS = [arcTestnet.rpcUrls.default.http[0]!, "https://rpc.blockdaemon.testnet.arc.io", "https://rpc.quicknode.testnet.arc.io", "https://rpc.drpc.testnet.arc.io"];
-const arcClient = (url?: string) => createPublicClient({ chain: arcTestnet, transport: url ? http(url) : fallback(ARC_RPCS.map((u) => http(u, { retryCount: 1 }))) });
-const EXPLORER = arcTestnet.blockExplorers.default.url;
+// Arc reads go through the network's RPC list (see config: the public RPC first, then the provider RPCs).
+const arcClient = (url?: string) =>
+  createPublicClient({ chain: MORSE.arc.chain, transport: url ? http(url) : fallback(MORSE.arc.rpcs.map((u) => http(u, { retryCount: 1 }))) });
+const explorerTx = (hash: string) => links.arcTx(hash);
 
 function toArcEvents(logs: Log[]): ArcEvent[] {
   return parseEventLogs({ abi: mandateAbi, logs, eventName: [...EVENTS] }).map((l) => {
@@ -165,6 +163,7 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R
 }
 
 let entriesCache: { at: number; entries: Promise<Entry[]> } | null = null;
+onNetworkChange(() => (entriesCache = null)); // one network's entries must never answer for the other
 /**
  * Every entry of the decisions collection (one Sui table scan). `maxAgeMs` lets the page reuse the scan it made
  * for its list of businesses; everything else reads fresh.
@@ -227,7 +226,7 @@ async function explorerEvents(org: string): Promise<ArcEvent[]> {
     });
   let params = "";
   for (let page = 0; page < 60; page++) {
-    const r = await fetch(`${EXPLORER}/api/v2/addresses/${org}/logs${params}`, { signal: AbortSignal.timeout(8000) });
+    const r = await fetch(`${MORSE.arc.explorer}/api/v2/addresses/${org}/logs${params}`, { signal: AbortSignal.timeout(8000) });
     if (!r.ok) throw new Error(`explorer ${r.status}`);
     const d = (await r.json()) as {
       items: { topics: (string | null)[]; data: string; block_number: number; transaction_hash: string; index: number; block_hash: string; block_timestamp?: string }[];
@@ -339,7 +338,7 @@ async function arcTxEvents(tx: Hex, arcRpcUrl?: string) {
   const arc = arcClient(arcRpcUrl);
   const receipt = await arc.getTransactionReceipt({ hash: tx }).catch(() => null);
   if (receipt) return { block: receipt.blockNumber, events: toArcEvents(receipt.logs) };
-  const r = await fetch(`${EXPLORER}/api/v2/transactions/${tx}`);
+  const r = await fetch(`${MORSE.arc.explorer}/api/v2/transactions/${tx}`);
   if (!r.ok) throw new Error(`Arc has no transaction ${tx}`);
   const t = (await r.json()) as { block_number?: number; block?: number; to?: { hash?: string } | string };
   const block = BigInt(t.block_number ?? t.block ?? 0);

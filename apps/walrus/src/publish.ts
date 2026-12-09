@@ -5,7 +5,10 @@
 // from an aggregator and compared before the revision is registered on Sui, and the agent signs the Sui
 // transaction with its own PublisherCap.
 import { SuiGrpcClient } from "@mysten/sui/grpc";
+import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
+import type { Signer } from "@mysten/sui/cryptography";
 import {
+  DefaultWalrusWriteAdapter,
   HttpAggregatorReadAdapter,
   HttpPublisherWriteAdapter,
   KeypairAdapter,
@@ -78,11 +81,29 @@ export function morseClients(fetchImpl: typeof fetch = (...a) => fetch(...a)) {
   return { client, reader, blobs };
 }
 
+/** How a record gets onto Walrus: a public publisher that pays the WAL (testnet only), or the agent's own WAL. */
+export type UploadVia = "publisher" | "relay";
+export const defaultUpload = (): UploadVia => (MORSE.publisherUrls.length ? "publisher" : "relay");
+
+/**
+ * The agent stores the blob itself: it pays the WAL and a small SUI tip from its own key, and the Walrus upload
+ * relay spreads the encoded pieces over the storage nodes (one connection instead of about a hundred). This is
+ * the only way on mainnet, which has no free publishers. The Blob object belongs to the agent.
+ */
+export async function uploadViaRelay(bytes: Uint8Array, signer: Signer, client: SuiGrpcClient, extra: Record<string, unknown> = {}) {
+  const writer = DefaultWalrusWriteAdapter.fromConfig(
+    { network: MORSE.network, suiClient: client, uploadRelay: { host: MORSE.uploadRelay, sendTip: { max: MORSE.maxRelayTip } }, ...extra } as never,
+    signer,
+  );
+  return writer.uploadBlob(bytes, { epochs: MORSE.epochs, deletable: true });
+}
+
 /**
  * Uploads bytes through the public testnet publishers in turn (any one of them can run out of WAL); the first
  * that stores the blob and sends the Blob object to `owner` wins.
  */
 export async function uploadToWalrus(bytes: Uint8Array, owner: string, fetchImpl: typeof fetch = (...a) => fetch(...a)) {
+  if (!MORSE.publisherUrls.length) throw new Error(`${MORSE.network} has no public Walrus publishers: upload through the relay`);
   const errors: string[] = [];
   for (const url of MORSE.publisherUrls) {
     try {
@@ -100,11 +121,20 @@ export class DecisionPublisher {
   private readonly adapter: KeypairAdapter;
   private readonly fetchImpl: typeof fetch;
   private readonly entries = new Map<string, number>();
+  private readonly signer: Signer;
+  private readonly via: UploadVia;
+  private readonly walrusOptions: Record<string, unknown>;
 
-  constructor(secretKey: string, fetchImpl: typeof fetch = (...a) => fetch(...a)) {
+  /** `opts.via` forces the upload path (the relay can be tried on testnet); `opts.walrus` is passed to the Walrus client. */
+  constructor(secretKey: string, fetchImpl: typeof fetch = (...a) => fetch(...a), opts: { via?: UploadVia; walrus?: Record<string, unknown> } = {}) {
+    if (!MORSE.ready) throw new Error(`the Morse publication on ${MORSE.network} is not set up yet (scripts/setup-publication.ts)`);
     this.c = morseClients(fetchImpl);
     this.adapter = KeypairAdapter.fromSecretKey(secretKey, this.c.client);
+    this.signer = Ed25519Keypair.fromSecretKey(secretKey);
+    if (this.signer.toSuiAddress() !== MORSE.agentAddress) throw new Error(`this key is not the ${MORSE.network} agent (${MORSE.agentAddress})`);
     this.fetchImpl = fetchImpl;
+    this.via = opts.via ?? defaultUpload();
+    this.walrusOptions = opts.walrus ?? {};
   }
 
   /** The business's entry, or null if it has never published. */
@@ -141,7 +171,10 @@ export class DecisionPublisher {
     const bytes = new TextEncoder().encode(d.record);
     // Morse rejects non-deletable blobs (entry::EBlobNotDeletable, "platform policy"). Deleting one would leave
     // the Arc decision hash with no matching revision, which the verifier reports as missing.
-    const up = await uploadToWalrus(bytes, MORSE.agentAddress, this.fetchImpl);
+    const up =
+      this.via === "relay"
+        ? await uploadViaRelay(bytes, this.signer, this.c.client, this.walrusOptions)
+        : await uploadToWalrus(bytes, MORSE.agentAddress, this.fetchImpl);
     await this.readBack(up.blobId, d.record);
 
     // Uploading takes seconds. If another writer appended to this entry meanwhile (say, the Worker while a

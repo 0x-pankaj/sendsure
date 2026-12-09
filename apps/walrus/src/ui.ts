@@ -1,7 +1,7 @@
 // The verifier page. Everything below runs in the visitor's browser against public endpoints only:
 // Arc's RPC and explorer, a Sui fullnode (gRPC) and a Walrus aggregator. Bundled to public/app.js.
 import type { Hex } from "viem";
-import { MORSE, links } from "./config";
+import { MORSE, currentNetwork, links, setNetwork, type Net } from "./config";
 import { analyze, type ArcEvent, type RevisionCheck } from "./analyze";
 import { listBusinesses, verifyArcTx, verifyOrg, type OrgCheck, type Progress } from "./verify";
 import { checkSealedPublic, readPointers, type SealedCheck } from "./sealed";
@@ -20,6 +20,15 @@ const FRESH_TX = "0xbb100ab0b037060124562aad48ab17aef0d8c1a844db677db3455183aca6
 const SEALED_ORG = "0x1e06090b67C51C51E6A8E498300F4FC9fE80d498";
 /** scripts/walrus-orphan-demo.ts: an authorized key called settle() directly, with a hash in no log. */
 const ORPHAN_ORG = "0xB2C01E3BD1Ec92D7067b41b448759f00CBA59Dd8";
+/** Arc mainnet: SendSure's own business and its first payment there (Oct 17, 1 USDC, first-party test wallets). */
+const MAINNET_ORG = "0x279Da879611C0C6448FA755F3c337663f2c37B56";
+const MAINNET_FIRST_TX = "0x6122b62e987efe480740cba5d8ebfafd0e231a95ea8c03cf1770a875459c5bae";
+const MAINNET_NAMES: Record<string, string> = { [MAINNET_ORG.toLowerCase()]: "SendSure's own business on Arc mainnet" };
+
+// The page checks one network at a time: Arc testnet (the default) or Arc mainnet (?net=mainnet).
+if (new URLSearchParams(location.search).get("net") === "mainnet") setNetwork("mainnet");
+const netQuery = (net: Net, q?: string) => `?${net === "mainnet" ? "net=mainnet" : ""}${q ? `${net === "mainnet" ? "&" : ""}q=${encodeURIComponent(q)}` : ""}`;
+const isSealedNetwork = () => MORSE.network === "testnet"; // Seal has no open key servers on mainnet
 
 function ago(ms: number) {
   const s = Math.round(Math.abs(ms) / 1000);
@@ -153,7 +162,7 @@ function render(log: OrgCheck, opts: { hitTx?: string } = {}) {
     <div class="verdict ${ok ? "ok" : "bad"}"><div class="big">${ok ? "✓" : "✗"}</div><div><h2>${esc(title)}</h2><p>${esc(text)}</p></div></div>
     ${log.problems.length ? `<ul class="problems">${log.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
     <div class="summary">
-      <div class="kv"><div class="k">Business</div><div class="v"><a href="https://explorer.testnet.arc.io/address/${esc(log.org)}" target="_blank" rel="noopener">${esc(short(log.org))}</a></div></div>
+      <div class="kv"><div class="k">Business</div><div class="v"><a href="${esc(MORSE.arc.explorer)}/address/${esc(log.org)}" target="_blank" rel="noopener">${esc(short(log.org))}</a></div></div>
       <div class="kv"><div class="k">Morse entry</div><div class="v">#${esc(log.entryId)} · ${log.revisions.length} decisions</div></div>
       <div class="kv"><div class="k">Hash chain</div><div class="v ${log.intact ? "ok" : "bad"}">${log.intact ? "intact from genesis" : "broken"}</div></div>
       <div class="kv"><div class="k">Last anchor on Arc</div><div class="v ${log.anchor?.onWalrus ? "ok" : "bad"}">${log.anchor ? (log.anchor.onWalrus ? `#${log.anchor.number} = decision ${log.anchor.decision}` : `#${log.anchor.number}: not on Walrus`) : "none yet"}</div></div>
@@ -182,7 +191,7 @@ function renderSealed(s: SealedCheck, hitTx?: string) {
       <p>This business keeps its decisions private. The public can check what is below; only the auditors it chose can decrypt the records and check the hash chain and every hash (one command, shown under the cards).</p></div></div>
     ${s.problems.length ? `<ul class="problems">${s.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
     <div class="summary">
-      <div class="kv"><div class="k">Business</div><div class="v"><a href="https://explorer.testnet.arc.io/address/${esc(s.org)}" target="_blank" rel="noopener">${esc(short(s.org))}</a></div></div>
+      <div class="kv"><div class="k">Business</div><div class="v"><a href="${esc(MORSE.arc.explorer)}/address/${esc(s.org)}" target="_blank" rel="noopener">${esc(short(s.org))}</a></div></div>
       <div class="kv"><div class="k">Sealed records</div><div class="v">${s.pointers.length}</div></div>
       <div class="kv"><div class="k">Auditors</div><div class="v">${s.config ? s.config.auditors.length : "—"}</div></div>
       <div class="kv"><div class="k">Payments with a record</div><div class="v">${withRecord} of ${paid.length}</div></div>
@@ -231,12 +240,18 @@ async function check(q: string) {
   btn.disabled = true;
   $("#result").innerHTML = "";
   resetSteps();
-  history.replaceState(null, "", `?q=${encodeURIComponent(q)}`);
+  history.replaceState(null, "", netQuery(currentNetwork(), q));
   try {
+    if (!MORSE.ready) throw new Error(`SendSure's records for ${MORSE.arc.name} are not on Walrus yet. Arc testnet is live: switch above.`);
     if (/^0x[0-9a-fA-F]{64}$/.test(q)) {
-      const r = await verifyArcTx(q as Hex, { onProgress: progress, entriesMaxAgeMs: 10_000 });
+      const r = await verifyArcTx(q as Hex, { onProgress: progress, entriesMaxAgeMs: 10_000 }).catch(async (err: unknown) => {
+        // Not on this network? If the other one has the transaction, go there.
+        const other: Net = currentNetwork() === "mainnet" ? "testnet" : "mainnet";
+        if (await hasTx(other, q)) location.assign(netQuery(other, q));
+        throw err;
+      });
       if (!r.log || !r.org) throw new Error("This transaction has no SendSure (Mandate) events.");
-      if (r.log.entryId === null && (await readPointers(r.org)).pointers.length) {
+      if (isSealedNetwork() && r.log.entryId === null && (await readPointers(r.org)).pointers.length) {
         const s = await checkSealedPublic(r.org, { onProgress: progress });
         finishSteps();
         renderSealed(s, q);
@@ -247,7 +262,7 @@ async function check(q: string) {
       document.querySelector(".card.hit")?.scrollIntoView({ behavior: "smooth", block: "start" });
     } else if (/^0x[0-9a-fA-F]{40}$/.test(q)) {
       $(`.step[data-step="arc-tx"]`).classList.add("skip");
-      if ((await readPointers(q)).pointers.length) {
+      if (isSealedNetwork() && (await readPointers(q)).pointers.length) {
         const s = await checkSealedPublic(q, { onProgress: progress });
         finishSteps();
         renderSealed(s);
@@ -265,19 +280,45 @@ async function check(q: string) {
   }
 }
 
+/** Whether `net`'s Arc RPC knows this transaction (one plain JSON-RPC call to its public RPC). */
+async function hasTx(net: Net, tx: string) {
+  const rpc = net === "mainnet" ? "https://rpc.mainnet.arc.io" : "https://rpc.testnet.arc.io";
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getTransactionByHash", params: [tx] });
+  const r = await fetch(rpc, { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(6000) }).catch(() => null);
+  return !!r && !!((await r.json().catch(() => null)) as { result?: unknown } | null)?.result;
+}
+
 async function init() {
-  $("#cli").textContent = [
-    `# every business that published, with its revision count`,
-    `morse --network testnet entry list -P ${MORSE.publicationId} -C ${MORSE.collection}`,
-    ``,
-    `# a decision straight from Walrus: entry 9 (a test business), revision 1 = the decision behind its Dec 6 payment`,
-    `morse --network testnet entry read 9 1 -P ${MORSE.publicationId} -C ${MORSE.collection} --via-aggregator`,
-  ].join("\n");
-  $("#pub").innerHTML = `Morse publication <a href="${links.suiObject(MORSE.publicationId)}" target="_blank" rel="noopener">${short(MORSE.publicationId)}</a> ("${MORSE.slug}")`;
+  const mainnet = currentNetwork() === "mainnet";
+  document.body.dataset.net = currentNetwork();
+  for (const a of document.querySelectorAll<HTMLAnchorElement>("#nets a")) {
+    const on = a.dataset.net === currentNetwork();
+    a.classList.toggle("on", on);
+    a.href = a.dataset.net === "mainnet" ? "?net=mainnet" : location.pathname;
+    if (on) a.setAttribute("aria-current", "true");
+  }
+  $("#netline").textContent = mainnet
+    ? "Arc mainnet, Sui mainnet, Walrus mainnet: real USDC, and each record is paid for 53 epochs (about two years)."
+    : "Arc testnet, Sui testnet, Walrus testnet (records kept 53 epochs).";
   $("#form").addEventListener("submit", (e) => {
     e.preventDefault();
     void check($<HTMLInputElement>("#q").value);
   });
+  if (!MORSE.ready) {
+    $("#cli").textContent = `# SendSure's records for ${MORSE.arc.name} are not on Walrus yet`;
+    $("#examples").insertAdjacentHTML("beforeend", `<span class="muted">Records for ${esc(MORSE.arc.name)} are not on Walrus yet. Arc testnet is live.</span>`);
+    return;
+  }
+  $("#cli").textContent = [
+    `# every business that published, with its revision count`,
+    `morse --network ${MORSE.network} entry list -P ${MORSE.publicationId} -C ${MORSE.collection}`,
+    ``,
+    mainnet
+      ? `# a decision straight from Walrus: entry 0 (SendSure's own business), revision 1 = the decision behind its first mainnet payment`
+      : `# a decision straight from Walrus: entry 9 (a test business), revision 1 = the decision behind its Dec 6 payment`,
+    `morse --network ${MORSE.network} entry read ${mainnet ? 0 : 9} 1 -P ${MORSE.publicationId} -C ${MORSE.collection} --via-aggregator`,
+  ].join("\n");
+  $("#pub").innerHTML = `Morse publication <a href="${links.suiObject(MORSE.publicationId)}" target="_blank" rel="noopener">${short(MORSE.publicationId)}</a> ("${MORSE.slug}")`;
   const ex = $("#examples");
   const add = (label: string, q: string) => {
     const b = document.createElement("button");
@@ -290,9 +331,13 @@ async function init() {
     };
     ex.appendChild(b);
   };
-  add("A payment Claude reviewed (Dec 6)", FRESH_TX);
-  add("A payment sent around SendSure: caught", ORPHAN_ORG);
-  add("A sealed business (private records)", SEALED_ORG);
+  if (mainnet) add("The first Arc mainnet payment (Oct 17, 1 USDC)", MAINNET_FIRST_TX);
+  else {
+    add("A payment Claude reviewed (Dec 6)", FRESH_TX);
+    add("A payment sent around SendSure: caught", ORPHAN_ORG);
+    add("A sealed business (private records)", SEALED_ORG);
+  }
+  const names = mainnet ? MAINNET_NAMES : NAMES;
   const q = new URLSearchParams(location.search).get("q");
   if (q) {
     $<HTMLInputElement>("#q").value = q;
@@ -302,9 +347,9 @@ async function init() {
   // A few whole businesses: the named ones first, then the longest logs. (The orphan demo already has its own chip.)
   const rest = all
     .filter((b) => b.org.toLowerCase() !== ORPHAN_ORG.toLowerCase())
-    .sort((x, y) => (NAMES[y.org.toLowerCase()] ? 1 : 0) - (NAMES[x.org.toLowerCase()] ? 1 : 0) || y.decisions - x.decisions)
+    .sort((x, y) => (names[y.org.toLowerCase()] ? 1 : 0) - (names[x.org.toLowerCase()] ? 1 : 0) || y.decisions - x.decisions)
     .slice(0, 4);
-  for (const b of rest) add(`${NAMES[b.org.toLowerCase()] ?? `Business ${short(b.org, 4)}`} · ${b.decisions} decisions`, b.org);
+  for (const b of rest) add(`${names[b.org.toLowerCase()] ?? `Business ${short(b.org, 4)}`} · ${b.decisions} decisions`, b.org);
 }
 
 void init();

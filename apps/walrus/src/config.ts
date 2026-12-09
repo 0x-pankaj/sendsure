@@ -1,4 +1,8 @@
-// Where SendSure's decision log lives on Morse (Sui testnet + Walrus testnet).
+// Where SendSure's decision log lives on Morse, per network:
+//   testnet  Arc testnet payments, Sui testnet, Walrus testnet (the default; everything was built and tested here)
+//   mainnet  Arc mainnet payments, Sui mainnet, Walrus mainnet (real SUI and WAL; see scripts/mainnet-setup.ts)
+// One process uses one network at a time: SENDSURE_NETWORK=mainnet for scripts, a var for the Worker, and
+// setNetwork() in the browser, where the verifier page can switch.
 //
 //   publication "sendsure"   owned by SendSure's cold Sui key (holds the OwnerCap)
 //   collection  "decisions"  one entry per business, named by its Mandate address on Arc
@@ -7,9 +11,15 @@
 // The agent writes with its own PublisherCap, so the owner can revoke it with one call
 // (`morse cap revoke <id>`) without touching anything already written.
 import { morseConfig, toPublicationId, toPublisherCapId } from "@arcadiasystems/morse-sdk";
+import { defineChain } from "viem";
+import { arcTestnet } from "@sendsure/chain";
 
-export const MORSE = {
-  network: "testnet" as const,
+export type Net = "testnet" | "mainnet";
+
+const TESTNET = {
+  network: "testnet" as Net,
+  /** False until the publication exists on this network (mainnet, before scripts/mainnet-setup.ts has run). */
+  ready: true,
   publicationId: toPublicationId("0x46c010e936864202b3c1b698e2c7be6830c0e0a851941f6dbea59142806d7c2c"),
   slug: "sendsure",
   collection: "decisions",
@@ -54,17 +64,109 @@ export const MORSE = {
     "https://aggregator.walrus-testnet.walrus.space",
   ],
   suiRpcUrl: "https://fullnode.testnet.sui.io:443",
+  /** Uploads signed and paid by the agent itself go through this relay (one connection instead of ~100 nodes). */
+  uploadRelay: "https://upload-relay.testnet.walrus.space",
+  /** The most the agent will tip the relay for one upload, in MIST. */
+  maxRelayTip: 10_000_000,
+  arc: {
+    name: "Arc testnet",
+    chain: arcTestnet,
+    // Arc's public RPC rate-limits bursts (HTTP 429), so reads fall back to the provider RPCs Arc's docs list. All
+    // four answer browsers (CORS) and were at the chain head on Dec 8. An answer is only ever compared with Walrus,
+    // so a wrong one can turn a check red, never green.
+    rpcs: ["https://rpc.testnet.arc.io", "https://rpc.blockdaemon.testnet.arc.io", "https://rpc.quicknode.testnet.arc.io", "https://rpc.drpc.testnet.arc.io"],
+    explorer: "https://explorer.testnet.arc.io",
+  },
 };
+export type MorseSettings = typeof TESTNET;
 
-export const morse = morseConfig({
-  network: MORSE.network,
-  rpcUrl: MORSE.suiRpcUrl,
-  walrusEndpoints: { aggregator: MORSE.aggregatorUrl, publisher: MORSE.publisherUrl },
+/** Arc mainnet (chain 5042, live Sep 16, 2026). Same Mandate ABI and USDC address as testnet. Real money. */
+const arcMainnet = defineChain({
+  id: 5042,
+  name: "Arc",
+  nativeCurrency: { name: "USDC", symbol: "USDC", decimals: 18 },
+  rpcUrls: { default: { http: ["https://rpc.mainnet.arc.io"] } },
+  blockExplorers: { default: { name: "Arc Explorer", url: "https://explorer.arc.io" } },
 });
 
+const ZERO_ID = `0x${"00".repeat(32)}`;
+const MAINNET: MorseSettings = {
+  network: "mainnet",
+  ready: false, // set true, with the ids below, once scripts/mainnet-setup.ts has created the publication
+  publicationId: toPublicationId(ZERO_ID),
+  slug: "sendsure",
+  collection: "decisions",
+  agentPublisherCapId: toPublisherCapId(ZERO_ID),
+  /** New keys, made on Dec 10 for mainnet only (never the testnet keys). */
+  agentAddress: "0xd67bd157b7df799f300aa4e36fc3de0684c61cbe83d1b118233b5b3d14b7a93f",
+  ownerAddress: "0x41f2b50a9bc79c9602753d79f8467fc184ec46d2473303c4a3bbddcf8c577c87",
+  /** 53 epochs is the most Walrus sells; a mainnet epoch is two weeks, so a record is paid for about two years. */
+  epochs: 53,
+  // Mainnet has no free public publishers: the agent pays its own WAL and uploads through the relay.
+  publisherUrl: "",
+  publisherUrls: [],
+  aggregatorUrl: "https://aggregator.walrus-mainnet.walrus.space",
+  // All six answered browsers (CORS) on Dec 10. Mysten's is last, as on testnet.
+  aggregatorUrls: [
+    "https://walrus-aggregator.stakely.io",
+    "https://aggregator.walrus.banansen.dev",
+    "https://aggregator.mainnet.walrus.mirai.cloud",
+    "https://mainnet-aggregator.walrus.graphyte.dev",
+    "https://walrus-agg.mainnet.obelisk.sh",
+    "https://aggregator.walrus-mainnet.walrus.space",
+  ],
+  suiRpcUrl: "https://fullnode.mainnet.sui.io:443",
+  uploadRelay: "https://upload-relay.mainnet.walrus.space",
+  // The mainnet relay asks 40 MIST per KiB of encoded size, about 0.003 SUI for one small record. Cap: 0.02 SUI.
+  maxRelayTip: 20_000_000,
+  arc: {
+    name: "Arc mainnet",
+    chain: arcMainnet as unknown as typeof arcTestnet,
+    // The public RPC and the three provider RPCs all answered on Dec 10; the public one allows browsers (CORS).
+    rpcs: ["https://rpc.mainnet.arc.io", "https://rpc.blockdaemon.mainnet.arc.io", "https://rpc.quicknode.mainnet.arc.io", "https://rpc.drpc.mainnet.arc.io"],
+    explorer: "https://explorer.arc.io",
+  },
+};
+
+const SETTINGS: Record<Net, MorseSettings> = { testnet: TESTNET, mainnet: MAINNET };
+// Rehearsals (scripts only): SENDSURE_REHEARSAL="<publicationId>,<publisherCapId>,<agent address>" points the
+// starting network at a throwaway publication, so a new write path can be tried without touching the real log.
+if (typeof process !== "undefined" && process.env?.SENDSURE_REHEARSAL) {
+  const [pub, cap, agent] = process.env.SENDSURE_REHEARSAL.split(",");
+  const which = process.env.SENDSURE_NETWORK === "mainnet" ? MAINNET : TESTNET;
+  Object.assign(which, { ready: true, publicationId: toPublicationId(pub!), agentPublisherCapId: toPublisherCapId(cap!), agentAddress: agent! });
+}
+const config = (m: MorseSettings) =>
+  morseConfig({
+    network: m.network,
+    rpcUrl: m.suiRpcUrl,
+    walrusEndpoints: m.publisherUrl ? { aggregator: m.aggregatorUrl, publisher: m.publisherUrl } : { aggregator: m.aggregatorUrl },
+  });
+const CONFIGS = { testnet: config(TESTNET), mainnet: config(MAINNET) };
+
+const fromEnv = (): Net => (typeof process !== "undefined" && process.env?.SENDSURE_NETWORK === "mainnet" ? "mainnet" : "testnet");
+
+// `MORSE` and `morse` are live bindings: every module reads them when it runs, so setNetwork() switches them all.
+let net: Net = fromEnv();
+export let MORSE: MorseSettings = SETTINGS[net];
+export let morse = CONFIGS[net];
+const listeners: (() => void)[] = [];
+
+export const currentNetwork = (): Net => net;
+/** Runs `f` whenever the network changes: for caches that hold one network's data. */
+export const onNetworkChange = (f: () => void) => void listeners.push(f);
+export function setNetwork(next: Net) {
+  if (next === net) return;
+  net = next;
+  MORSE = SETTINGS[next];
+  morse = CONFIGS[next];
+  for (const f of listeners) f();
+}
+
 export const links = {
-  suiObject: (id: string) => `https://suiscan.xyz/testnet/object/${id}`,
-  suiTx: (digest: string) => `https://suiscan.xyz/testnet/tx/${digest}`,
+  suiObject: (id: string) => `https://suiscan.xyz/${net}/object/${id}`,
+  suiTx: (digest: string) => `https://suiscan.xyz/${net}/tx/${digest}`,
   walrusBlob: (blobId: string) => `${MORSE.aggregatorUrls[0]}/v1/blobs/${blobId}`,
-  walruscan: (blobId: string) => `https://walruscan.com/testnet/blob/${blobId}`,
+  walruscan: (blobId: string) => `https://walruscan.com/${net}/blob/${blobId}`,
+  arcTx: (hash: string) => `${MORSE.arc.explorer}/tx/${hash}`,
 };

@@ -28,6 +28,7 @@
   <main>
     <section class="hero">
       <p class="eyebrow">USDC on Arc · decisions on Walrus · through Morse</p>
+      <p class="nets" id="nets" aria-label="Network"><a data-net="testnet" href="/">Arc testnet</a><a data-net="mainnet" href="?net=mainnet">Arc mainnet</a></p>
       <h1>Check any payment our AI agent made.<br /><span>You don't have to trust us.</span></h1>
       <p class="lede">
         SendSure's agent pays vendors in USDC on Arc. Before it pays, it writes its decision (the rule check, what
@@ -74,7 +75,7 @@
   </main>
 
   <footer>
-    <span>SendSure: verified-payee payables on Arc. Testnet: Arc testnet, Sui testnet, Walrus testnet (records kept 53 epochs).</span>
+    <span>SendSure: verified-payee payables on Arc. <span id="netline">Arc testnet, Sui testnet, Walrus testnet (records kept 53 epochs).</span></span>
     <span id="pub"></span>
   </footer>
   <script type="module" src="/app.js"></script>
