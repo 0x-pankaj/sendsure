@@ -9,9 +9,12 @@
 
 ## Summary
 
-All ten issues describe real behavior. We reproduced each one on `3da8e37` before changing anything.
+All ten issues describe real behavior. We reproduced each one on `3da8e37` before changing anything: the nine
+reproduction tests are in [`contracts/reproductions/`][repro], and 5.2.1 and 5.2.2 were already shown by two
+tests at that commit.
 
-- **Eight are fixed in the contracts.** Each fix has tests that fail on `3da8e37` and pass on the fix.
+- **Eight are fixed in the contracts.** Each fix has regression tests. We removed each fix again, one change
+  at a time, and at least one test failed every time (33 of 33, see "Mutation testing").
 - **One is a design decision (5.1.4).** The code is unchanged, and the documentation that overstated the
   design is corrected.
 - **One is fixed in part (5.2.5).** The rest of it is the same design decision as 5.1.4.
@@ -32,7 +35,8 @@ All ten issues describe real behavior. We reproduced each one on `3da8e37` befor
 | 5.2.5 | Unbounded instant policy change | 1 | True positive in part, design decision in part | Fixed in part | [`2bbfc68`][c525] |
 
 The regression tests are in [`contracts/test/OlympixFindings.t.sol`][findings-tests], one section per issue.
-Test names below start with the issue number.
+Test names below start with the issue number. Most of them use the new function signatures, so they do not
+compile on `3da8e37`; the reproductions above are what ran there.
 
 ## Medium
 
@@ -158,8 +162,8 @@ token pause is new from your report. Fixed in [`bbe96c7`][c522].**
 
 ### 5.2.3 Permissionless `createMandate` spoofs a victim's treasury or owner
 
-**Verdict: True positive at both sites (a, b). Fixed in [`2a5276a`][c523], and guarded on the live site
-since Dec 10.**
+**Verdict: True positive at both sites (a, b). Fixed in [`2a5276a`][c523], and guarded on the live mainnet
+site since Dec 10.**
 
 This one reached further than the report could see. Our own web app listed an org for a wallet by the `owner`
 in `MandateCreated`, and its budget relay checked only `isMandate` and `treasury()`. So the app itself would
@@ -180,12 +184,13 @@ In the contracts:
   `test_523_ARelayerCreatesWithTheOwnersSignatureOnce`, `test_523_TheOwnersSignatureExpires`,
   `test_523_TheOwnersSignatureCoversEverySetting`, `test_523_CreateDigestMatchesAnIndependentHasher`.
 
-On the live site, which still runs the old contracts (branch `mainnet`, commits [`51fa72c`][g1] and
+On the live mainnet site, which still runs the old contracts (branch `mainnet`, commits [`51fa72c`][g1] and
 [`3b54e0b`][g2]):
 
 - The app lists an org for a wallet, and relays a budget for it, only if the org was created through our
   relayer or from the owner's own wallet.
 - The budget relay also requires the signer to be the org's owner, on the chain and at creation.
+- The testnet site, which holds test money only, gets the same guard after Dec 13.
 
 ### 5.2.4 Removed approver's co-signs revive when it is re-added
 
@@ -245,8 +250,9 @@ file and line on `3da8e37`, run `forge test`, and record which tests fail.
 
 This is a replay of your list, not a new mutation score.
 
-We also broke each fix on purpose, one change at a time (33 changes, such as removing the invite check or the
-version bump in `revoke`), and ran the tests each time. All 33 make at least one test fail.
+**The fixes.** We also broke each fix on purpose, one change at a time (33 changes, such as removing the
+invite check or the version bump in `revoke`), and ran the tests each time. All 33 make at least one test
+fail.
 
 ## What changes for anyone calling the contracts
 
@@ -259,10 +265,12 @@ version bump in `revoke`), and ran the tests each time. All 33 make at least one
 ## What was not done
 
 - **No re-scan.** The grant covers one run, so BugPoCer has not seen these fixes. The evidence for each fix is
-  its tests, which fail on `3da8e37`.
+  its regression tests and the 33 deliberate breakages above.
 - **Slither was not re-run** on the fix branch.
-- **The web app does not use the new contracts yet.** It needs the invite keys, the new co-sign arguments, the
-  creation signature and the two new reasons.
+- **Nothing else uses the new contracts yet.** The web app, the shared ABI in `packages/chain`, the smoke test
+  (`contracts/script/smoke_test.py`) and the scripts in `scripts/` still call the old function signatures.
+  They need the invite keys, the new co-sign arguments, the creation signature and the two new reasons, and
+  they change together with the deployment.
 
 ## Deployment
 
@@ -277,6 +285,7 @@ version bump in `revoke`), and ran the tests each time. All 33 make at least one
 [branch]: https://github.com/0x-pankaj/sendsure/tree/olympix-fixes
 [diff]: https://github.com/0x-pankaj/sendsure/compare/3da8e378526bc7a59ccc0ec2f64c63b2378ecc85...olympix-fixes
 [findings-tests]: https://github.com/0x-pankaj/sendsure/blob/olympix-fixes/contracts/test/OlympixFindings.t.sol
+[repro]: https://github.com/0x-pankaj/sendsure/tree/olympix-fixes/contracts/reproductions
 [readme]: https://github.com/0x-pankaj/sendsure/blob/olympix-fixes/contracts/README.md
 [t-access]: https://github.com/0x-pankaj/sendsure/blob/olympix-fixes/contracts/test/Access.t.sol
 [t-events]: https://github.com/0x-pankaj/sendsure/blob/olympix-fixes/contracts/test/Events.t.sol

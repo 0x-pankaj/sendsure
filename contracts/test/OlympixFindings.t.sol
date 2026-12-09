@@ -8,7 +8,8 @@ import {PayeeRegistry} from "../src/PayeeRegistry.sol";
 import {NoPauseToken} from "./mocks/NoPauseToken.sol";
 
 /// One section per finding of the Olympix BugPoCer report on commit 3da8e37, in the report's numbering.
-/// Each test fails on the scanned code and passes on the fixed code.
+/// Each reported behavior was first reproduced on 3da8e37 (see contracts/reproductions/). These tests pass
+/// on the fixed code, and removing any one of the fixes makes at least one of them fail.
 contract OlympixFindingsTest is Base {
     function _requestChange(uint256 nonce) internal returns (uint64 pendingAt) {
         uint64 validUntil = uint64(block.timestamp + 1 days);

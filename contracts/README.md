@@ -59,7 +59,7 @@ the owner a multisig and keeps the allowance small.
 | [`test/Mandate.t.sol`](test/Mandate.t.sol) | 30 tests (see below). |
 | [`test/PayeeRegistry.t.sol`](test/PayeeRegistry.t.sol) | 14 tests: binding needs an open slot, signatures can't be replayed or moved to another business, blocklisted addresses can't bind, changes need both keys, revoke and re-bind. |
 | [`test/MandateInvariant.t.sol`](test/MandateInvariant.t.sol) | 3 invariants over random claims, co-signs, allowance changes and time jumps (8,192 calls each). |
-| [`test/OlympixFindings.t.sol`](test/OlympixFindings.t.sol) | 31 tests, one section per finding of the Olympix BugPoCer report (Dec 2026). Each fails on the scanned commit `3da8e37`. |
+| [`test/OlympixFindings.t.sol`](test/OlympixFindings.t.sol) | 31 tests, one section per finding of the Olympix BugPoCer report (Dec 2026). Removing any one of the fixes makes at least one of them fail. |
 | [`test/OlympixReview.t.sol`](test/OlympixReview.t.sol) | 17 tests from the Arc Studio review that came before the scan. |
 | [`test/Access.t.sol`](test/Access.t.sol) | 14 tests: who may call what, and role conflicts. |
 | [`test/Events.t.sol`](test/Events.t.sol) | 9 tests: every decision and every change emits its event with the right values. |
