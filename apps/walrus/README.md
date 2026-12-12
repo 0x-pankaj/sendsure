@@ -15,6 +15,11 @@ on Arc against it, in a browser, with no SendSure server:
 [`0xbb100ab0…`](https://sendsure-walrus.0xpankaj.workers.dev/?q=0xbb100ab0b037060124562aad48ab17aef0d8c1a844db677db3455183aca676df)
 (0.3 USDC from a business Claude reviewed; on its next bill Claude caught "urgent payment to a new wallet"), then press **change one byte** on a card.
 
+**On Arc mainnet and Walrus mainnet too (Dec 13).** SendSure's first real payment on Arc mainnet (1 USDC) is checked
+against its decision record on **Walrus mainnet**, through Morse on Sui mainnet, with the same page:
+[the "Arc mainnet" tab](https://sendsure-walrus.0xpankaj.workers.dev/?net=mainnet&q=0x6122b62e987efe480740cba5d8ebfafd0e231a95ea8c03cf1770a875459c5bae).
+Details in [Arc mainnet and Walrus mainnet](#arc-mainnet-and-walrus-mainnet).
+
 **Or don't trust our examples: make the agent pay yourself, in one click.** Open
 https://sendsure.0xpankaj.workers.dev/try?walrus=1 (no wallet needed; it is the "Try it" link on the verifier). It
 makes a payee prove an address and has the agent pay them 0.05 USDC on Arc testnet, about a minute in all, then
@@ -32,6 +37,38 @@ with three visitors at once and another flow competing for the same keys: all th
 It is the public receipt page that [Morse Receipts](https://receipts.morsecms.xyz) lists as planned, built for agent
 payments, and it uses the [Morse Agent Publisher](https://agentpublisher.morsecms.xyz) recipe as designed: the agent
 has its own Sui key and a PublisherCap for one publication, and the owner can revoke it with one call.
+
+## Arc mainnet and Walrus mainnet
+
+| | |
+|---|---|
+| Payment | [`0x6122b62e…`](https://explorer.arc.io/tx/0x6122b62e987efe480740cba5d8ebfafd0e231a95ea8c03cf1770a875459c5bae) on **Arc mainnet**: 1 USDC, Oct 17, from SendSure's own business `0x279D…7B56` (first-party test wallets, not a customer) |
+| Morse publication | `sendsure`, [`0x11fa…58e7`](https://suiscan.xyz/mainnet/object/0x11fa4f43bcf60c4f55a6cc597cdadcc315ed57cfb19efeeadd56e02d4df158e7) on **Sui mainnet**, collection `decisions`, entry 0 |
+| Records | revision 0 = decision 1 (held for a co-sign), blob `gYuf1mgnqLsTpEaxuR4bWiNxWqeb3v12gZDLtINsCQ4` ([Sui tx](https://suiscan.xyz/mainnet/tx/kMhnwTjdqyJaapdQT3nzgyxpNEb5HXondXFD3tq64UL)); revision 1 = decision 2 (the payment), blob `JA7yuoRX7rPaMmIHRpklEMd5bFSuZScmHStkF6wMg8I` ([Sui tx](https://suiscan.xyz/mainnet/tx/2niqSHrcHvFMd2CkuRiqd4FKPGWkk7Rs65zPyoF2dhYQ)) |
+| Writer | a new mainnet agent key `0xd67b…a93f` with its own PublisherCap `0x3b4e…f50d`; a separate owner key holds the OwnerCap and can revoke it |
+| Storage | **Walrus mainnet**, 53 epochs (about two years), paid by the agent itself: 0.40 WAL per record, through the upload relay |
+
+Check it: [the verifier's "Arc mainnet" tab](https://sendsure-walrus.0xpankaj.workers.dev/?net=mainnet&q=0x6122b62e987efe480740cba5d8ebfafd0e231a95ea8c03cf1770a875459c5bae),
+or `SENDSURE_NETWORK=mainnet pnpm --filter @sendsure/walrus verify 0x6122b62e…`. The page reads Arc mainnet, Sui
+mainnet and six Walrus mainnet aggregators from your browser; "change one byte" works there too.
+
+What is and is not on mainnet, plainly:
+
+- **These two records were written 56 days after the payment**, and the page says so ("written to Walrus 56 days
+  after (backfilled)"). The hash check is the same: the payment on Arc mainnet has carried this record's hash since
+  October, and the bytes now on Walrus hash to it.
+- **The "record first, or no payment" rule runs on testnet today.** For mainnet it is built and tested but not
+  switched on: the publisher Worker has a mainnet setup (`wrangler deploy --env mainnet`: only businesses on an
+  allowlist, no timer, the agent pays its own WAL) and the gate for the mainnet app is on the branch
+  [`mainnet-walrus`](https://github.com/0x-pankaj/sendsure/tree/mainnet-walrus). Putting it live means changing an
+  app that handles real money, which we did not want to rush.
+- **Sealed mode stays on testnet**: Seal has no open key servers on mainnet.
+
+How it was done: one network setting (`SENDSURE_NETWORK=mainnet`, [`src/config.ts`](src/config.ts)),
+[`scripts/setup-publication.ts`](scripts/setup-publication.ts) (publication, collection and the agent's cap) and
+[`scripts/backfill.ts`](scripts/backfill.ts). On mainnet both print what they will spend and do nothing without
+`--yes`. Everything was rehearsed first on testnet under a throwaway publication, including the two real mainnet
+records and the agent-paid upload inside a Cloudflare Worker. Canteen covered the SUI; thank you.
 
 ## How a payment is checked
 
@@ -151,6 +188,14 @@ pnpm --filter @sendsure/walrus test
   minute. Reads now go to the fast six first, with timeouts.
 - **One Sui key, one queue.** The agent's PublisherCap and gas coin are owned objects, so two writes signed at the
   same moment conflict. All Morse writes go through a single Durable Object.
+- **Mainnet has no free publishers, so the agent pays.** A 1.5 KB record costs 0.40 WAL for 53 epochs, plus a relay
+  tip of about 0.003 SUI. In a Worker the Walrus client's WebAssembly must be imported as a module
+  ([`scripts/copy-wasm.mjs`](scripts/copy-wasm.mjs)); with that, one upload is 21 subrequests.
+- **Walrus testnet stopped taking writes for hours on Dec 13.** Every public publisher timed out, the relay stored
+  blobs but answered after the client's 30 s limit, and direct writes failed. The agent refused to pay meanwhile,
+  as designed; reads and mainnet were unaffected. The relay now gets two minutes.
+- **Old receipts on Arc mainnet.** One provider RPC has pruned them and answers "not found", which a fallback
+  transport takes as an answer, so the verifier asks each RPC in turn for an old transaction.
 - **One RPC for sending on Arc.** What we saw on Dec 9: from our Cloudflare Worker, Arc's public testnet RPC
   answered `eth_sendRawTransaction` with -32005 "Request exceeds defined limit" (its rate-limit error), so sends
   went out through a fallback provider, and one of them, sent while another flow used the same key, was accepted
