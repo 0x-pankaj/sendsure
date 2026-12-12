@@ -128,13 +128,27 @@ const MAINNET: MorseSettings = {
   },
 };
 
-const SETTINGS: Record<Net, MorseSettings> = { testnet: TESTNET, mainnet: MAINNET };
-// Rehearsals (scripts only): SENDSURE_REHEARSAL="<publicationId>,<publisherCapId>,<agent address>" points the
-// starting network at a throwaway publication, so a new write path can be tried without touching the real log.
-if (typeof process !== "undefined" && process.env?.SENDSURE_REHEARSAL) {
-  const [pub, cap, agent] = process.env.SENDSURE_REHEARSAL.split(",");
-  const which = process.env.SENDSURE_NETWORK === "mainnet" ? MAINNET : TESTNET;
-  Object.assign(which, { ready: true, publicationId: toPublicationId(pub!), agentPublisherCapId: toPublisherCapId(cap!), agentAddress: agent! });
+/**
+ * Arc MAINNET payments with their records on Walrus TESTNET: what the "Arc mainnet" side uses until the mainnet
+ * Sui key is funded and the mainnet publication exists (MAINNET.ready). The check is the same one (the hash the
+ * payment carries on Arc mainnet must equal the record's hash); only where the record is stored differs, and the
+ * page says so. The records sit in their own collection of the testnet publication, so they never mix with the
+ * Arc testnet businesses.
+ */
+const ARC_MAINNET_ON_TESTNET: MorseSettings = {
+  ...TESTNET,
+  ready: false, // true once the mainnet business's records are in the collection (scripts/backfill.ts)
+  collection: "arc-mainnet",
+  arc: MAINNET.arc,
+};
+/** `net` names the Arc side. Its records live on MORSE.network, which for Arc mainnet may still be testnet. */
+const settingsFor = (n: Net): MorseSettings => (n === "testnet" ? TESTNET : MAINNET.ready ? MAINNET : ARC_MAINNET_ON_TESTNET);
+// Scripts only: SENDSURE_WRITER="<publicationId>,<publisherCapId>,<writer address>[,<collection>]" makes this run
+// write with another key and cap (a rehearsal in a throwaway publication, or the owner key adding old records).
+if (typeof process !== "undefined" && process.env?.SENDSURE_WRITER) {
+  const [pub, cap, agent, collection] = process.env.SENDSURE_WRITER.split(",");
+  const which = settingsFor(process.env.SENDSURE_NETWORK === "mainnet" ? "mainnet" : "testnet");
+  Object.assign(which, { ready: true, publicationId: toPublicationId(pub!), agentPublisherCapId: toPublisherCapId(cap!), agentAddress: agent!, ...(collection ? { collection } : {}) });
 }
 const config = (m: MorseSettings) =>
   morseConfig({
@@ -148,25 +162,26 @@ const fromEnv = (): Net => (typeof process !== "undefined" && process.env?.SENDS
 
 // `MORSE` and `morse` are live bindings: every module reads them when it runs, so setNetwork() switches them all.
 let net: Net = fromEnv();
-export let MORSE: MorseSettings = SETTINGS[net];
-export let morse = CONFIGS[net];
+export let MORSE: MorseSettings = settingsFor(net);
+export let morse = CONFIGS[MORSE.network];
 const listeners: (() => void)[] = [];
 
+/** The Arc side in use. (Where its records are stored is MORSE.network.) */
 export const currentNetwork = (): Net => net;
 /** Runs `f` whenever the network changes: for caches that hold one network's data. */
 export const onNetworkChange = (f: () => void) => void listeners.push(f);
 export function setNetwork(next: Net) {
   if (next === net) return;
   net = next;
-  MORSE = SETTINGS[next];
-  morse = CONFIGS[next];
+  MORSE = settingsFor(next);
+  morse = CONFIGS[MORSE.network];
   for (const f of listeners) f();
 }
 
 export const links = {
-  suiObject: (id: string) => `https://suiscan.xyz/${net}/object/${id}`,
-  suiTx: (digest: string) => `https://suiscan.xyz/${net}/tx/${digest}`,
+  suiObject: (id: string) => `https://suiscan.xyz/${MORSE.network}/object/${id}`,
+  suiTx: (digest: string) => `https://suiscan.xyz/${MORSE.network}/tx/${digest}`,
   walrusBlob: (blobId: string) => `${MORSE.aggregatorUrls[0]}/v1/blobs/${blobId}`,
-  walruscan: (blobId: string) => `https://walruscan.com/${net}/blob/${blobId}`,
+  walruscan: (blobId: string) => `https://walruscan.com/${MORSE.network}/blob/${blobId}`,
   arcTx: (hash: string) => `${MORSE.arc.explorer}/tx/${hash}`,
 };

@@ -336,7 +336,13 @@ export async function verifyOrg(org: string, opts: { arcRpcUrl?: string; onProgr
 /** One Arc transaction's Mandate events. Falls back to the explorer for its block when the RPC has pruned it. */
 async function arcTxEvents(tx: Hex, arcRpcUrl?: string) {
   const arc = arcClient(arcRpcUrl);
-  const receipt = await arc.getTransactionReceipt({ hash: tx }).catch(() => null);
+  // Some provider RPCs have pruned old receipts and answer "not found", which the fallback transport takes as an
+  // answer. So an old transaction is asked of each RPC in turn before giving up on the RPCs.
+  let receipt = await arc.getTransactionReceipt({ hash: tx }).catch(() => null);
+  for (const url of arcRpcUrl || receipt ? [] : MORSE.arc.rpcs) {
+    receipt = await arcClient(url).getTransactionReceipt({ hash: tx }).catch(() => null);
+    if (receipt) break;
+  }
   if (receipt) return { block: receipt.blockNumber, events: toArcEvents(receipt.logs) };
   const r = await fetch(`${MORSE.arc.explorer}/api/v2/transactions/${tx}`);
   if (!r.ok) throw new Error(`Arc has no transaction ${tx}`);

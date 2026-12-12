@@ -20,14 +20,16 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
 import { WalrusClient } from "@mysten/walrus";
-import { DecisionPublisher, MORSE, defaultUpload, hashRecord, links, morseClients } from "../src";
+import { DecisionPublisher, MORSE, currentNetwork, defaultUpload, hashRecord, links, morseClients } from "../src";
 import type { Hex } from "viem";
 
 const org = process.argv[2];
 if (!org || !/^0x[0-9a-fA-F]{40}$/.test(org)) throw new Error("usage: tsx scripts/backfill.ts <org> [--yes]");
 const yes = process.argv.includes("--yes");
+// The business is on currentNetwork() (Arc testnet or mainnet); its records go to MORSE.network, and only Walrus
+// mainnet costs real WAL.
 const mainnet = MORSE.network === "mainnet";
-const db = mainnet ? "sendsure-mainnet" : "sendsure";
+const db = currentNetwork() === "mainnet" ? "sendsure-mainnet" : "sendsure";
 
 const out = execFileSync(
   "npx",
@@ -44,7 +46,7 @@ const publisher = new DecisionPublisher(key);
 const entry = await publisher.entryFor(org);
 const have = entry?.revisions.length ?? 0;
 const todo = rows.filter((r) => r.seq > have);
-console.log(`on Morse ${MORSE.network}: ${have} of them${entry ? ` (entry ${entry.id})` : ""}; to publish: ${todo.length}`);
+console.log(`on Morse ${MORSE.network}, collection "${MORSE.collection}": ${have} of them${entry ? ` (entry ${entry.id})` : ""}; to publish: ${todo.length}`);
 
 if (defaultUpload() === "relay" && todo.length) {
   // The agent pays: say what it costs and what it holds before anything is sent.

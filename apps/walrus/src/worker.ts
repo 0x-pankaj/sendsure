@@ -48,7 +48,12 @@ interface Env {
 }
 
 /** Each Worker serves one network; this sets it before anything reads the config. */
-const useNetwork = (env: Env) => setNetwork(env.SENDSURE_NETWORK === "mainnet" ? "mainnet" : "testnet");
+const useNetwork = (env: Env) => {
+  const want = env.SENDSURE_NETWORK === "mainnet" ? "mainnet" : "testnet";
+  setNetwork(want);
+  // The mainnet Worker must never fall back to writing mainnet records on testnet with testnet rules.
+  if (MORSE.network !== want) throw new Error(`the ${want} publication is not set up yet`);
+};
 
 // The same built-in first-party keys as apps/web/lib/stats.ts.
 const BUILT_IN_FIRST_PARTY = [

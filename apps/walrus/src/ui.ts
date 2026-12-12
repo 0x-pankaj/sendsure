@@ -28,7 +28,7 @@ const MAINNET_NAMES: Record<string, string> = { [MAINNET_ORG.toLowerCase()]: "Se
 // The page checks one network at a time: Arc testnet (the default) or Arc mainnet (?net=mainnet).
 if (new URLSearchParams(location.search).get("net") === "mainnet") setNetwork("mainnet");
 const netQuery = (net: Net, q?: string) => `?${net === "mainnet" ? "net=mainnet" : ""}${q ? `${net === "mainnet" ? "&" : ""}q=${encodeURIComponent(q)}` : ""}`;
-const isSealedNetwork = () => MORSE.network === "testnet"; // Seal has no open key servers on mainnet
+const isSealedNetwork = () => currentNetwork() === "testnet"; // sealed mode exists for Arc testnet businesses only
 
 function ago(ms: number) {
   const s = Math.round(Math.abs(ms) / 1000);
@@ -121,7 +121,7 @@ function card(r: RevisionCheck, evs: ArcEvent[], entryId: number | null, opts: {
       <div class="k">Recomputed here</div><div class="v">${esc(r.hash ?? "—")} ${hashOnArc ? (hashOnArc.toLowerCase() === r.hash?.toLowerCase() ? `<span class="ok">✓ match</span>` : `<span class="bad">✗ differs</span>`) : ""}</div>
       <div class="k">Previous hash</div><div class="v">${esc(rec.prevHash ?? "—")}</div>
       <div class="k">Walrus blob</div><div class="v">${r.blobId ? `<a href="${esc(links.walrusBlob(r.blobId))}" target="_blank" rel="noopener">${esc(r.blobId)}</a>` : "—"}</div>
-      <div class="k">Morse revision</div><div class="v">entry ${esc(entryId)} · revision ${esc(r.revisionId)} · <a href="${esc(links.suiObject(r.blobObjectId))}" target="_blank" rel="noopener">blob object ${esc(short(r.blobObjectId))}</a> · written by ${esc(r.author === MORSE.agentAddress ? "the agent's PublisherCap" : short(r.author))}${r.writtenTx ? ` · <a href="${esc(links.suiTx(r.writtenTx))}" target="_blank" rel="noopener">Sui tx</a>` : ""}</div>
+      <div class="k">Morse revision</div><div class="v">entry ${esc(entryId)} · revision ${esc(r.revisionId)} · <a href="${esc(links.suiObject(r.blobObjectId))}" target="_blank" rel="noopener">blob object ${esc(short(r.blobObjectId))}</a> · written by ${esc(r.author === MORSE.agentAddress ? "the agent's PublisherCap" : r.author === MORSE.ownerAddress ? "SendSure's owner key (added after the payment)" : short(r.author))}${r.writtenTx ? ` · <a href="${esc(links.suiTx(r.writtenTx))}" target="_blank" rel="noopener">Sui tx</a>` : ""}</div>
     </div>
     <details><summary>Record bytes as stored on Walrus</summary><pre>${esc(r.raw ? (() => { try { return JSON.stringify(JSON.parse(r.raw), null, 2); } catch { return r.raw; } })() : r.error)}</pre></details>
   </article>`;
@@ -297,9 +297,15 @@ async function init() {
     a.href = a.dataset.net === "mainnet" ? "?net=mainnet" : location.pathname;
     if (on) a.setAttribute("aria-current", "true");
   }
-  $("#netline").textContent = mainnet
-    ? "Arc mainnet, Sui mainnet, Walrus mainnet: real USDC, and each record is paid for 53 epochs (about two years)."
-    : "Arc testnet, Sui testnet, Walrus testnet (records kept 53 epochs).";
+  // Arc mainnet payments are real USDC; until the mainnet Sui key is funded their records are kept on Walrus testnet.
+  const recordsOnTestnet = mainnet && MORSE.network === "testnet";
+  $("#netline").textContent = !mainnet
+    ? "Arc testnet, Sui testnet, Walrus testnet (records kept 53 epochs)."
+    : recordsOnTestnet
+      ? "Arc mainnet (real USDC). The records are on Walrus testnet through Morse for now, and move to Walrus mainnet when its key is funded."
+      : "Arc mainnet, Sui mainnet, Walrus mainnet: real USDC, and each record is paid for 53 epochs (about two years).";
+  if (recordsOnTestnet)
+    $("#nets").insertAdjacentHTML("afterend", `<p class="netnote">Real USDC payments on <b>Arc mainnet</b>. Their decision records are stored on <b>Walrus testnet</b> for now (same check: the hash on Arc must match the record), and move to Walrus mainnet when its key is funded.</p>`);
   $("#form").addEventListener("submit", (e) => {
     e.preventDefault();
     void check($<HTMLInputElement>("#q").value);

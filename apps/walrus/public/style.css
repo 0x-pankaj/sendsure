@@ -128,3 +128,4 @@ footer { max-width: 1080px; margin: 0 auto; padding: 24px; color: var(--muted); 
 .nets a { padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--muted, #66647c); text-decoration: none; }
 .nets a.on { background: var(--ink, #1b1a2e); color: #fff; }
 body[data-net="mainnet"] .live { display: none; }
+.netnote { margin: -6px 0 18px; max-width: 46rem; font-size: 14px; color: var(--muted, #66647c); }
