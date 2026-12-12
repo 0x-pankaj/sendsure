@@ -141,13 +141,20 @@ const ARC_MAINNET_ON_TESTNET: MorseSettings = {
   collection: "arc-mainnet",
   arc: MAINNET.arc,
 };
-/** `net` names the Arc side. Its records live on MORSE.network, which for Arc mainnet may still be testnet. */
-const settingsFor = (n: Net): MorseSettings => (n === "testnet" ? TESTNET : MAINNET.ready ? MAINNET : ARC_MAINNET_ON_TESTNET);
+/**
+ * `net` names the Arc side. Its records live on MORSE.network. For Arc mainnet that is Walrus mainnet, except in
+ * the verifier page (a browser) and under SENDSURE_NETWORK=mainnet-on-testnet, which use the testnet copy while the
+ * mainnet publication is not ready. Scripts and the Worker with SENDSURE_NETWORK=mainnet always mean real mainnet:
+ * a command that spends real SUI must never be pointed at testnet by a fallback, or the other way round.
+ */
+const env = typeof process !== "undefined" ? process.env?.SENDSURE_NETWORK : undefined;
+const fallbackAllowed = typeof document !== "undefined" || env === "mainnet-on-testnet";
+const settingsFor = (n: Net): MorseSettings => (n === "testnet" ? TESTNET : MAINNET.ready || !fallbackAllowed ? MAINNET : ARC_MAINNET_ON_TESTNET);
 // Scripts only: SENDSURE_WRITER="<publicationId>,<publisherCapId>,<writer address>[,<collection>]" makes this run
 // write with another key and cap (a rehearsal in a throwaway publication, or the owner key adding old records).
 if (typeof process !== "undefined" && process.env?.SENDSURE_WRITER) {
   const [pub, cap, agent, collection] = process.env.SENDSURE_WRITER.split(",");
-  const which = settingsFor(process.env.SENDSURE_NETWORK === "mainnet" ? "mainnet" : "testnet");
+  const which = settingsFor(env === "mainnet" || env === "mainnet-on-testnet" ? "mainnet" : "testnet");
   Object.assign(which, { ready: true, publicationId: toPublicationId(pub!), agentPublisherCapId: toPublisherCapId(cap!), agentAddress: agent!, ...(collection ? { collection } : {}) });
 }
 const config = (m: MorseSettings) =>
@@ -158,7 +165,7 @@ const config = (m: MorseSettings) =>
   });
 const CONFIGS = { testnet: config(TESTNET), mainnet: config(MAINNET) };
 
-const fromEnv = (): Net => (typeof process !== "undefined" && process.env?.SENDSURE_NETWORK === "mainnet" ? "mainnet" : "testnet");
+const fromEnv = (): Net => (env === "mainnet" || env === "mainnet-on-testnet" ? "mainnet" : "testnet");
 
 // `MORSE` and `morse` are live bindings: every module reads them when it runs, so setNetwork() switches them all.
 let net: Net = fromEnv();
