@@ -45,6 +45,8 @@ interface Env {
   SENDSURE_NETWORK?: string;
   /** Mainnet: the only businesses whose decisions may be published (comma-separated Mandate addresses). */
   ALLOW_ORGS?: string;
+  /** "relay" makes the agent pay for uploads itself even where free publishers exist (to rehearse the mainnet path). */
+  WALRUS_UPLOAD?: string;
 }
 
 /** Each Worker serves one network; this sets it before anything reads the config. */
@@ -120,7 +122,7 @@ export class OrgPublisher extends DurableObject<Env> {
     if (!cfg && !(await eligible(this.env, org)))
       return { had: 0, published: [], skipped: "not a sandbox or first-party business, and not in sealed mode: its decisions stay off Walrus" };
     const sealedPublisher = cfg ? new SealedPublisher(this.env.AGENT_SUI_KEY) : null;
-    const publicPublisher = cfg ? null : new DecisionPublisher(this.env.AGENT_SUI_KEY, undefined, { walrus: { wasmUrl: walrusWasm } });
+    const publicPublisher = cfg ? null : new DecisionPublisher(this.env.AGENT_SUI_KEY, undefined, { walrus: { wasmUrl: walrusWasm }, ...(this.env.WALRUS_UPLOAD === "relay" ? { via: "relay" as const } : {}) });
     const had = cfg ? (await readPointers(org)).pointers.length : ((await publicPublisher!.entryFor(org))?.revisions.length ?? 0);
     const rows = (
       await this.env.DB.prepare(

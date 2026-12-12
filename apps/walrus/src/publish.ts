@@ -81,8 +81,12 @@ export function morseClients(fetchImpl: typeof fetch = (...a) => fetch(...a)) {
   return { client, reader, blobs };
 }
 
-/** How a record gets onto Walrus: a public publisher that pays the WAL (testnet only), or the agent's own WAL. */
-export type UploadVia = "publisher" | "relay";
+/**
+ * How a record gets onto Walrus: a public publisher that pays the WAL (testnet only), or the agent's own WAL,
+ * either through the upload relay (one connection; the only way from a Worker) or straight to the storage nodes
+ * (about a hundred connections; fine from a script on a normal machine, and it does not depend on the relay).
+ */
+export type UploadVia = "publisher" | "relay" | "direct";
 export const defaultUpload = (): UploadVia => (MORSE.publisherUrls.length ? "publisher" : "relay");
 
 /**
@@ -91,10 +95,18 @@ export const defaultUpload = (): UploadVia => (MORSE.publisherUrls.length ? "pub
  * the only way on mainnet, which has no free publishers. The Blob object belongs to the agent.
  */
 export async function uploadViaRelay(bytes: Uint8Array, signer: Signer, client: SuiGrpcClient, extra: Record<string, unknown> = {}) {
+  // The relay answers only after it has spread the blob over the storage nodes. On Dec 13 the testnet relay took
+  // longer than the client's default 30 s (the blob was stored, the answer came too late), so it gets 2 minutes.
   const writer = DefaultWalrusWriteAdapter.fromConfig(
-    { network: MORSE.network, suiClient: client, uploadRelay: { host: MORSE.uploadRelay, sendTip: { max: MORSE.maxRelayTip } }, ...extra } as never,
+    { network: MORSE.network, suiClient: client, uploadRelay: { host: MORSE.uploadRelay, sendTip: { max: MORSE.maxRelayTip }, timeout: 120_000 }, ...extra } as never,
     signer,
   );
+  return writer.uploadBlob(bytes, { epochs: MORSE.epochs, deletable: true });
+}
+
+/** The agent stores the blob itself, sending the encoded pieces straight to the storage nodes (no relay, no tip). */
+export async function uploadDirect(bytes: Uint8Array, signer: Signer, client: SuiGrpcClient, extra: Record<string, unknown> = {}) {
+  const writer = DefaultWalrusWriteAdapter.fromConfig({ network: MORSE.network, suiClient: client, ...extra } as never, signer);
   return writer.uploadBlob(bytes, { epochs: MORSE.epochs, deletable: true });
 }
 
@@ -174,7 +186,9 @@ export class DecisionPublisher {
     const up =
       this.via === "relay"
         ? await uploadViaRelay(bytes, this.signer, this.c.client, this.walrusOptions)
-        : await uploadToWalrus(bytes, MORSE.agentAddress, this.fetchImpl);
+        : this.via === "direct"
+          ? await uploadDirect(bytes, this.signer, this.c.client, this.walrusOptions)
+          : await uploadToWalrus(bytes, MORSE.agentAddress, this.fetchImpl);
     await this.readBack(up.blobId, d.record);
 
     // Uploading takes seconds. If another writer appended to this entry meanwhile (say, the Worker while a
