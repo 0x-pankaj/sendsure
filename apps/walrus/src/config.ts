@@ -89,14 +89,16 @@ const arcMainnet = defineChain({
   blockExplorers: { default: { name: "Arc Explorer", url: "https://explorer.arc.io" } },
 });
 
-const ZERO_ID = `0x${"00".repeat(32)}`;
 const MAINNET: MorseSettings = {
   network: "mainnet",
-  ready: false, // set true, with the ids below, once scripts/mainnet-setup.ts has created the publication
-  publicationId: toPublicationId(ZERO_ID),
+  // Created on Dec 13, 2026 by scripts/setup-publication.ts (Sui mainnet txs 56mj4yVT…, 594nBiJp…, H3vgtxRW…).
+  // The owner key holds the OwnerCap 0x31031c3a…5964 and its own PublisherCap 0x9a8943c4…eb16.
+  ready: true,
+  publicationId: toPublicationId("0x11fa4f43bcf60c4f55a6cc597cdadcc315ed57cfb19efeeadd56e02d4df158e7"),
   slug: "sendsure",
   collection: "decisions",
-  agentPublisherCapId: toPublisherCapId(ZERO_ID),
+  /** The agent's own PublisherCap on mainnet (holder 0xd67b…a93f); the owner can revoke it. */
+  agentPublisherCapId: toPublisherCapId("0x3b4e1d9a7b3568a3cad1598512b69d973a3f57830dff49381a6e17411fa5f50d"),
   /** New keys, made on Dec 10 for mainnet only (never the testnet keys). */
   agentAddress: "0xd67bd157b7df799f300aa4e36fc3de0684c61cbe83d1b118233b5b3d14b7a93f",
   ownerAddress: "0x41f2b50a9bc79c9602753d79f8467fc184ec46d2473303c4a3bbddcf8c577c87",
